@@ -1,0 +1,15 @@
+name: safe_server
+description: "Dépôt d'octets chiffrés pour la synchronisation de safe."
+publish_to: 'none'
+version: 1.0.0
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  # SHA-256 des jetons: le serveur ne garde que leur empreinte.
+  crypto: ^3.0.7
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

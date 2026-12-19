@@ -1,0 +1,8 @@
+include: package:lints/recommended.yaml
+
+linter:
+  rules:
+    # Même raison que l'application: un paramètre nommé ne peut pas être privé.
+    prefer_initializing_formals: false
+    prefer_final_locals: true
+    prefer_single_quotes: true
