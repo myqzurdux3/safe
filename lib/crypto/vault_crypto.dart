@@ -389,6 +389,61 @@ class VaultCrypto {
     }
   }
 
+  /// Scelle [plaintext] sous un [magic] de huit caractères.
+  ///
+  /// Le magic et [context] sont authentifiés: un objet scellé pour un usage ne
+  /// s'ouvre pas pour un autre. Format: magic, nonce, chiffré.
+  Uint8List sealLabeled(
+    Uint8List plaintext,
+    SecureKey key, {
+    required String magic,
+    Uint8List? context,
+  }) {
+    final label = utf8.encode(magic);
+    final nonce = _sodium.randombytes.buf(_aead.nonceBytes);
+    final cipherText = _aead.encrypt(
+      message: plaintext,
+      nonce: nonce,
+      key: key,
+      additionalData: Uint8List.fromList([...label, ...?context]),
+    );
+    return (BytesBuilder(copy: false)
+          ..add(label)
+          ..add(nonce)
+          ..add(cipherText))
+        .toBytes();
+  }
+
+  /// Ouvre ce que [sealLabeled] a scellé. Lève [FormatException] si ce n'en est
+  /// pas, [WrongPasswordException] si la clef ou le contexte ne convient pas.
+  Uint8List openLabeled(
+    Uint8List bytes,
+    SecureKey key, {
+    required String magic,
+    Uint8List? context,
+  }) {
+    final label = utf8.encode(magic);
+    final start = label.length + _aead.nonceBytes;
+    if (bytes.length < start + _aead.aBytes || !hasMagic(bytes, magic)) {
+      throw FormatException('Objet $magic attendu');
+    }
+    try {
+      return _aead.decrypt(
+        cipherText: Uint8List.sublistView(bytes, start),
+        nonce: Uint8List.sublistView(bytes, label.length, start),
+        key: key,
+        additionalData: Uint8List.fromList([...label, ...?context]),
+      );
+    } on SodiumException {
+      throw const WrongPasswordException();
+    }
+  }
+
+  static bool hasMagic(Uint8List bytes, String magic) =>
+      bytes.length >= magic.length &&
+      utf8.decode(bytes.sublist(0, magic.length), allowMalformed: true) ==
+          magic;
+
   /// Déchiffre un fichier coffre complet.
   ///
   /// Lève [FormatException] si le fichier n'est pas un coffre lisible, et
