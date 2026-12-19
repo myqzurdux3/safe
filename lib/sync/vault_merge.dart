@@ -6,12 +6,17 @@ import '../model/vault.dart';
 /// gardées toutes les deux, et une modification l'emporte sur une suppression.
 /// [base] vide donne une union.
 ///
+/// [held] est l'ensemble des blobs présents sur cet appareil. Une pièce jointe
+/// supprimée ailleurs, et dont le fichier n'est jamais arrivé ici, n'est pas
+/// ranimée par une modification locale du texte: plus personne n'a le fichier.
+///
 /// Rend [local] lui-même quand il n'y a rien à y changer.
 Vault mergeVaults({
   required Vault base,
   required Vault local,
   required Vault remote,
   required DateTime date,
+  Set<String>? held,
 }) {
   final bases = _index(base);
   final locals = _index(local);
@@ -63,7 +68,12 @@ Vault mergeVaults({
     );
   }
 
-  var merged = Vault(kept);
+  final gone = held == null
+      ? const <String>{}
+      : referencedBlobs(
+          base,
+        ).difference(referencedBlobs(remote)).difference(held);
+  var merged = Vault([for (final entry in kept) _without(entry, gone)]);
   for (final loser in losers) {
     // Déjà mise de côté par une fusion précédente: pas de seconde copie.
     final prefix = canonicalKey('${loser.key} (conflit ');
@@ -84,6 +94,20 @@ Vault mergeVaults({
   }
   return sameVault(merged, local) ? local : merged;
 }
+
+VaultEntry _without(VaultEntry entry, Set<String> gone) =>
+    entry.attachments.any((a) => gone.contains(a.id))
+    ? VaultEntry(
+        key: entry.key,
+        value: entry.value,
+        created: entry.created,
+        updated: entry.updated,
+        attachments: [
+          for (final a in entry.attachments)
+            if (!gone.contains(a.id)) a,
+        ],
+      )
+    : entry;
 
 /// Les deux coffres disent-ils la même chose ? Les dates n'entrent pas en
 /// compte: elles ne sont pas du contenu.

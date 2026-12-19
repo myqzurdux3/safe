@@ -286,6 +286,7 @@ class SyncEngine extends ChangeNotifier {
     final revision = fetched?.revision ?? state.revision;
     final remoteSalt = fetched == null ? state.salt : fetched.salt;
 
+    final held = await _held();
     late Vault before;
     late Vault merged;
     await _session.mutate((current) {
@@ -296,6 +297,7 @@ class SyncEngine extends ChangeNotifier {
         local: current,
         remote: remote,
         date: DateTime.now(),
+        held: held,
       );
     }, background: true);
     _remember();
@@ -406,6 +408,19 @@ class SyncEngine extends ChangeNotifier {
     }
     _lastSync = DateTime.now();
     return SyncStatus.upToDate;
+  }
+
+  /// Les blobs présents ici, ceux mis de côté mais encore cités compris.
+  Future<Set<String>> _held() async {
+    final vault = _session.vault;
+    final local = await _session.localBlobs();
+    final missing = vault == null
+        ? const <String>{}
+        : referencedBlobs(vault).difference(local);
+    for (final id in missing) {
+      await _session.recoverBlob(id);
+    }
+    return missing.isEmpty ? local : await _session.localBlobs();
   }
 
   /// La base de la fusion. Si la version reçue ne descend pas de la dernière
@@ -596,26 +611,30 @@ class SyncEngine extends ChangeNotifier {
     int revision,
     String password,
     SyncState state,
-  ) => _session.adoptRemote(
-    sealed: inner,
-    vaultId: vaultId,
-    revision: revision,
-    password: password,
-    merge: (local, remote) => mergeVaults(
-      base: _baseFor(state, remote),
-      local: local,
-      remote: remote.vault,
-      date: DateTime.now(),
-    ),
-    state: (remote, salt) => state.copyWith(
+  ) async {
+    final held = await _held();
+    await _session.adoptRemote(
+      sealed: inner,
+      vaultId: vaultId,
       revision: revision,
-      base: remote.vault,
-      salt: salt,
-      history: remote.history,
-      previousKeys: const [],
-      cleanup: {...state.cleanup, ...referencedBlobs(state.base)},
-    ),
-  );
+      password: password,
+      merge: (local, remote) => mergeVaults(
+        base: _baseFor(state, remote),
+        local: local,
+        remote: remote.vault,
+        date: DateTime.now(),
+        held: held,
+      ),
+      state: (remote, salt) => state.copyWith(
+        revision: revision,
+        base: remote.vault,
+        salt: salt,
+        history: remote.history,
+        previousKeys: const [],
+        cleanup: {...state.cleanup, ...referencedBlobs(state.base)},
+      ),
+    );
+  }
 
   /// La clef longue, pour connecter un autre appareil.
   Future<String?> longKey() async => (await _session.readSync())?.key;

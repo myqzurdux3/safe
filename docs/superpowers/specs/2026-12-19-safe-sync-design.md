@@ -96,6 +96,11 @@ Supprimée d'un côté et modifiée de l'autre: la modification l'emporte. Pièc
 jointes: à trois, par identifiant. Sans base, c'est une union: une suppression
 peut revenir, rien ne disparaît.
 
+Une fiche renommée d'un côté et modifiée de l'autre donne deux fiches. Une pièce
+jointe supprimée ailleurs, et dont le fichier n'est jamais arrivé sur cet
+appareil, n'est pas ranimée par une modification locale du texte: plus personne
+n'a le fichier.
+
 Une version reçue dont l'ascendance ne contient pas la dernière vue vient d'une
 autre branche (sauvegarde du serveur restaurée, serveur menteur): elle est
 fusionnée sans base, donc par union.
