@@ -64,20 +64,29 @@ sous le numéro d'une autre.
 Complément: un octet `0x80`, puis des zéros jusqu'à la taille Padmé, 1024
 octets au minimum.
 
-Le contenu du type 1 est soit `vault.safe` tel quel, déjà scellé par le mot de
-passe maître, soit un **ordre d'effacement**:
+Le contenu du type 1 est une version du coffre ou un **ordre d'effacement**,
+scellé par la clef du mot de passe maître:
 
 ```
-8   magic "SAFEWIP1"
+8   magic "SAFEVER1" (version) ou "SAFEWIP1" (ordre)
 62  en-tête de coffre (paramètres Argon2id, sel, nonce)
-n   XChaCha20-Poly1305(clef du mot de passe, vaultId)
+n   XChaCha20-Poly1305(clef du mot de passe, contenu)
 ```
+
+Données associées: `magic || en-tête || vaultId || révision`. La révision est
+donc authentifiée par le mot de passe aussi: avec la clef longue seule, on ne
+peut pas re-publier une vieille version sous un numéro neuf.
+
+- **Version**: nombre d'ancêtres (2 octets), identifiants aléatoires de 16
+  octets, celui de cette version d'abord, 1000 au plus, puis le coffre.
+- **Ordre**: sa date (8 octets). Refusé au-delà de 91 jours.
 
 État local `sync.safe`, scellé par la clef de session: clef longue, dernière
 révision vue, base de fusion, dernier sel publié, clef précédente après un
-changement de mot de passe, blobs à effacer du serveur. Pendant un changement
-de mot de passe, `sync.safe.next` est écrit d'abord, puis le coffre, puis
-renommé; le déverrouillage essaie les deux.
+changement de mot de passe, blobs à effacer du serveur, ascendance de la base. Quand la clef du coffre
+change, `sync.safe.next` est écrit d'abord, puis le coffre, puis renommé. Il
+porte l'empreinte du fichier coffre qu'il accompagne: après une coupure, le
+déverrouillage ne l'adopte que si ce coffre a bien été écrit.
 
 ## 5. Fusion
 
@@ -86,6 +95,10 @@ deux: les deux sont gardées, la moins récente sous « nom (conflit date) ».
 Supprimée d'un côté et modifiée de l'autre: la modification l'emporte. Pièces
 jointes: à trois, par identifiant. Sans base, c'est une union: une suppression
 peut revenir, rien ne disparaît.
+
+Une version reçue dont l'ascendance ne contient pas la dernière vue vient d'une
+autre branche (sauvegarde du serveur restaurée, serveur menteur): elle est
+fusionnée sans base, donc par union.
 
 Publication par `If-Match`; sur 412, relire, refusionner, recommencer, cinq fois
 au plus. Les blobs partent avant le coffre qui les cite.
@@ -107,9 +120,14 @@ copie du serveur, pas la lire, ni altérer les coffres locaux.
   et se disent déconnectés. Un 404 ou un 401 n'efface **jamais** rien.
 - **Partout**: l'ordre remplace le coffre, les blobs partent aussitôt. Un
   appareil ne s'efface qu'après avoir authentifié l'ordre avec les deux secrets.
+  Celui qui l'envoie ne s'efface qu'une fois l'ordre confirmé; un ordre déjà
+  présent est vérifié avant d'être cru.
 
 Limites:
 
+- un ordre parti sans confirmation peut encore prendre effet: le serveur peut
+  l'avoir gardé. Il ne vaut que pour sa révision, et devient sans effet sur un
+  appareil qui a vu cette révision ou une suivante. L'application le dit;
 - l'ordre (environ 1 Ko, illisible) expire après 90 jours; un appareil absent
   plus longtemps n'est pas effacé;
 - un appareil n'obéit que **déverrouillé** et connecté: un téléphone volé et

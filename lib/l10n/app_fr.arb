@@ -231,7 +231,7 @@
   "syncEraseWordWrong": "Taper {word} pour confirmer",
   "@syncEraseWordWrong": { "placeholders": { "word": { "type": "String" } } },
   "syncErase": "Effacer",
-  "syncEraseOnlyHereBody": "Le serveur ne connaît plus ce coffre: les autres appareils ne peuvent pas recevoir l'ordre. Effacer celui-ci seulement ?",
+  "syncEraseOnlyHereBody": "Le serveur ne peut pas transmettre l'ordre: il ne connaît plus ce coffre, ou présente un contenu refusé. Les autres appareils ne seront pas effacés. Effacer celui-ci seulement ?",
   "syncEraseOnlyHere": "Effacer ici",
   "syncErrorPassword": "Mot de passe incorrect",
   "syncErrorKey": "Clef longue mal recopiée ou incomplète",
@@ -241,6 +241,7 @@
   "syncErrorErased": "Ce coffre a été effacé partout",
   "syncErrorThrottled": "Trop d'essais. Réessayer dans dix minutes",
   "syncErrorOffline": "Serveur injoignable: rien n'a été changé",
+  "syncErrorUncertain": "Ordre envoyé, mais sans confirmation. Rien n'est effacé ici pour l'instant; l'ordre a pu atteindre le serveur et peut encore effacer tous les appareils. Réessayer pour le confirmer. Pour garder le coffre, l'exporter maintenant",
   "syncErrorFailed": "Échec: rien n'a été confirmé",
   "settingsImportedSyncOff": "Coffre importé, synchronisation coupée sur cet appareil. Déverrouiller avec le mot de passe du coffre importé"
 }

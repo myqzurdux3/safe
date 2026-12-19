@@ -17,6 +17,9 @@ abstract interface class SyncStore {
   /// Le suivant devient le courant. Sans effet s'il n'y en a pas.
   Future<void> commitNext();
 
+  /// Oublie le suivant.
+  Future<void> dropNext();
+
   /// Efface les deux.
   Future<void> delete();
 }
@@ -63,6 +66,13 @@ class SyncFile implements SyncStore {
   Future<void> commitNext() async {
     if (await nextFile.exists()) {
       await nextFile.rename(file.path);
+    }
+  }
+
+  @override
+  Future<void> dropNext() async {
+    if (await nextFile.exists()) {
+      await nextFile.delete();
     }
   }
 

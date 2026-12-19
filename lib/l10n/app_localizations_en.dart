@@ -693,7 +693,7 @@ class LEn extends L {
 
   @override
   String get syncEraseOnlyHereBody =>
-      'The server no longer knows this vault, so the other devices cannot receive the order. Erase only this one?';
+      'The server cannot pass the order on: it no longer knows this vault, or is offering refused content. The other devices will not be erased. Erase only this one?';
 
   @override
   String get syncEraseOnlyHere => 'Erase here';
@@ -723,6 +723,10 @@ class LEn extends L {
 
   @override
   String get syncErrorOffline => 'Server unreachable: nothing was changed';
+
+  @override
+  String get syncErrorUncertain =>
+      'Order sent but not confirmed. Nothing is erased here for now; the order may have reached the server and can still erase every device. Try again to confirm it. To keep the vault, export it now';
 
   @override
   String get syncErrorFailed => 'Failed: nothing was confirmed';

@@ -8,6 +8,7 @@ import 'package:sodium/sodium_sumo.dart';
 import '../crypto/vault_crypto.dart';
 import '../model/vault.dart';
 import '../state/vault_session.dart';
+import 'remote_vault.dart';
 import 'sync_client.dart';
 import 'sync_crypto.dart';
 import 'sync_key.dart';
@@ -46,6 +47,18 @@ class RollbackException implements Exception {
 /// La clef mène à un coffre qui a été effacé partout.
 class ErasedVaultException implements Exception {
   const ErasedVaultException();
+}
+
+/// Le serveur ne peut pas transmettre d'ordre d'effacement: il ne connaît plus
+/// ce coffre, ou présente autre chose.
+class OrderUndeliverableException implements Exception {
+  const OrderUndeliverableException();
+}
+
+/// Un ordre d'effacement est parti sans confirmation. Le serveur l'a peut-être,
+/// et il peut encore prendre effet.
+class OrderUncertainException implements Exception {
+  const OrderUncertainException();
 }
 
 /// Synchronise la session ouverte avec le serveur.
@@ -249,19 +262,29 @@ class SyncEngine extends ChangeNotifier {
     }
     final fetched = await _fetch(client, state, outer);
     if (fetched != null && fetched.isWipe) {
-      await _session.checkWipe(fetched.inner, secrets.vaultId, state);
+      await _session.checkWipe(
+        fetched.inner,
+        secrets.vaultId,
+        fetched.revision,
+        state,
+      );
       _checkSession(generation);
       await _session.eraseEverything();
       return SyncStatus.off;
     }
-    final base = state.base;
-    final remote = fetched == null
-        ? base
-        : _session.openRemote(fetched.inner, state);
+    final received = fetched == null
+        ? null
+        : _session.openRemote(
+            fetched.inner,
+            secrets.vaultId,
+            fetched.revision,
+            state,
+          );
+    final base = _baseFor(state, received);
+    final remote = received?.vault ?? state.base;
+    final history = received?.history ?? state.history;
     final revision = fetched?.revision ?? state.revision;
-    final remoteSalt = fetched == null
-        ? state.salt
-        : Uint8List.fromList(VaultHeader.parse(fetched.inner).salt);
+    final remoteSalt = fetched == null ? state.salt : fetched.salt;
 
     late Vault before;
     late Vault merged;
@@ -277,13 +300,21 @@ class SyncEngine extends ChangeNotifier {
     }, background: true);
     _remember();
 
-    final snapshot = _session.sealForSync();
+    final nextHistory = [
+      toHex(_sodium.randombytes.buf(RemoteVault.idLength)),
+      ...history.take(RemoteVault.maxHistory - 1),
+    ];
+    final snapshot = _session.sealForSync(
+      secrets.vaultId,
+      revision + 1,
+      nextHistory,
+    );
     final cited = referencedBlobs(snapshot.vault);
     // Tout blob qui a pu atteindre le serveur y est noté avant l'envoi: après
     // une coupure, celui qui ne sert plus sera encore effacé.
     final candidates = {
       ...state.cleanup,
-      ...referencedBlobs(base),
+      ...referencedBlobs(state.base),
       ...referencedBlobs(remote),
       ...cited,
     };
@@ -293,6 +324,7 @@ class SyncEngine extends ChangeNotifier {
         revision: revision,
         base: remote,
         salt: remoteSalt,
+        history: history,
         cleanup: candidates,
       ),
     );
@@ -341,6 +373,7 @@ class SyncEngine extends ChangeNotifier {
           revision: published,
           base: snapshot.vault,
           salt: snapshot.salt,
+          history: nextHistory,
           // Le serveur ne porte plus rien que les anciennes clefs ouvrent —
           // sauf si le mot de passe a encore changé pendant l'envoi.
           previousKeys: [
@@ -374,6 +407,14 @@ class SyncEngine extends ChangeNotifier {
     _lastSync = DateTime.now();
     return SyncStatus.upToDate;
   }
+
+  /// La base de la fusion. Si la version reçue ne descend pas de la dernière
+  /// vue, il n'y en a pas: la fusion est alors une union, et rien de ce que
+  /// l'autre branche ignore ne passe pour supprimé.
+  Vault _baseFor(SyncState state, RemoteVault? received) =>
+      received == null || received.descendsFrom(state.history)
+      ? state.base
+      : Vault.empty;
 
   Future<SyncState> _update(
     int generation,
@@ -486,11 +527,12 @@ class SyncEngine extends ChangeNotifier {
       () => _with(key, (client, outer, secrets) async {
         final (revision, bytes) = (await client.fetch())!;
         final inner = outer.openVault(bytes, revision);
-        if (VaultCrypto.hasMagic(inner, VaultCrypto.wipeMagic)) {
+        if (VaultCrypto.hasMagic(inner, RemoteVault.wipeMagic)) {
           throw const ErasedVaultException();
         }
         await _adopt(
           inner,
+          secrets.vaultId,
           revision,
           password,
           SyncState(
@@ -531,34 +573,45 @@ class SyncEngine extends ChangeNotifier {
         await _session.checkWipe(
           fetched.inner,
           secrets.vaultId,
+          fetched.revision,
           state,
           password: password,
         );
         await _session.eraseEverything();
         return;
       }
-      await _adopt(fetched.inner, fetched.revision, password, state);
+      await _adopt(
+        fetched.inner,
+        secrets.vaultId,
+        fetched.revision,
+        password,
+        state,
+      );
     });
   }
 
   Future<void> _adopt(
     Uint8List inner,
+    Uint8List vaultId,
     int revision,
     String password,
     SyncState state,
   ) => _session.adoptRemote(
     sealed: inner,
+    vaultId: vaultId,
+    revision: revision,
     password: password,
     merge: (local, remote) => mergeVaults(
-      base: state.base,
+      base: _baseFor(state, remote),
       local: local,
-      remote: remote,
+      remote: remote.vault,
       date: DateTime.now(),
     ),
     state: (remote, salt) => state.copyWith(
       revision: revision,
-      base: remote,
+      base: remote.vault,
       salt: salt,
+      history: remote.history,
       previousKeys: const [],
       cleanup: {...state.cleanup, ...referencedBlobs(state.base)},
     ),
@@ -596,44 +649,92 @@ class SyncEngine extends ChangeNotifier {
 
   /// Ordonne l'effacement de tous les appareils, puis efface celui-ci.
   ///
-  /// Lève [WrongPasswordException] si [password] est faux. Si le serveur n'a
-  /// pas reçu l'ordre — y compris parce qu'il ne connaît plus ce coffre —, lève
-  /// aussi, et rien n'est effacé: voir [eraseThisDevice].
+  /// Cet appareil ne s'efface qu'une fois l'ordre confirmé par le serveur. Sinon
+  /// lève [WrongPasswordException] si [password] est faux,
+  /// [OrderUndeliverableException] si le serveur ne peut pas le transmettre, et
+  /// [OrderUncertainException] s'il est parti sans confirmation.
   Future<void> eraseEverywhere(String password) => _exclusive(() async {
     await _session.checkPassword(password);
     final state = await _session.readSync();
     if (state == null) {
       throw StateError('Synchronisation inactive');
     }
-    await _with(SyncKey.parse(_sodium, state.key), (
-      client,
-      outer,
-      secrets,
-    ) async {
-      for (var attempt = 0; ; attempt++) {
-        try {
-          final revision = (await client.fetch())!.$1;
-          final order = outer.sealVault(
-            _session.sealWipe(secrets.vaultId),
-            revision + 1,
-          );
-          await client.wipe(revision, order);
-          return;
-        } on SyncException catch (error) {
-          switch (error.refusal) {
-            // L'ordre y est déjà.
-            case SyncRefusal.wiped:
-              return;
-            case SyncRefusal.conflict when attempt < _maxAttempts:
-              continue;
-            default:
-              rethrow;
-          }
-        }
-      }
-    });
+    await _with(
+      SyncKey.parse(_sodium, state.key),
+      (client, outer, secrets) => _order(client, outer, secrets, state),
+    );
     await _session.eraseEverything();
   });
+
+  Future<void> _order(
+    SyncClient client,
+    SyncCrypto outer,
+    SyncSecrets secrets,
+    SyncState state,
+  ) async {
+    var sent = false;
+    for (var attempt = 0; attempt < _maxAttempts; attempt++) {
+      final int revision;
+      try {
+        final fetched = await _fetch(client, state, outer);
+        if (fetched != null && fetched.isWipe) {
+          // Un ordre est déjà là: encore faut-il que les autres l'acceptent.
+          await _session.checkWipe(
+            fetched.inner,
+            secrets.vaultId,
+            fetched.revision,
+            state,
+          );
+          return;
+        }
+        if (fetched != null) {
+          // La révision annoncée n'est crue qu'une fois authentifiée: sceller
+          // un ordre pour un numéro choisi par le serveur lui donnerait de quoi
+          // effacer plus tard.
+          _session.openRemote(
+            fetched.inner,
+            secrets.vaultId,
+            fetched.revision,
+            state,
+          );
+        }
+        revision = fetched?.revision ?? state.revision;
+      } catch (error) {
+        if (sent) {
+          throw const OrderUncertainException();
+        }
+        switch (statusFor(error)) {
+          case SyncStatus.disconnected || SyncStatus.rejected:
+            throw const OrderUndeliverableException();
+          default:
+            rethrow;
+        }
+      }
+      if (revision == 0) {
+        throw const OrderUndeliverableException();
+      }
+      sent = true;
+      try {
+        await client.wipe(
+          revision,
+          outer.sealVault(
+            _session.sealWipe(secrets.vaultId, revision + 1),
+            revision + 1,
+          ),
+        );
+        return;
+      } on SyncException catch (error) {
+        // Publication concurrente, ou ordre déjà là: relire et vérifier.
+        if (error.refusal != SyncRefusal.conflict &&
+            error.refusal != SyncRefusal.wiped) {
+          throw const OrderUncertainException();
+        }
+      } catch (_) {
+        throw const OrderUncertainException();
+      }
+    }
+    throw const OrderUncertainException();
+  }
 
   /// Efface cet appareil seul. Pour quand le serveur ne connaît plus le coffre
   /// et qu'aucun ordre ne peut donc atteindre les autres.
@@ -674,5 +775,9 @@ class _Fetched {
   final int revision;
   final Uint8List inner;
 
-  bool get isWipe => VaultCrypto.hasMagic(inner, VaultCrypto.wipeMagic);
+  Uint8List get salt => Uint8List.fromList(
+    VaultCrypto.headerOf(inner, RemoteVault.vaultMagic).salt,
+  );
+
+  bool get isWipe => VaultCrypto.hasMagic(inner, RemoteVault.wipeMagic);
 }

@@ -31,6 +31,8 @@ String syncStatusLabel(L t, SyncEngine sync) => switch (sync.status) {
 String _explain(L t, Object error) => switch (error) {
   WrongPasswordException() => t.syncErrorPassword,
   ErasedVaultException() => t.syncErrorErased,
+  RemotePasswordException() => t.syncNeedsPassword,
+  OrderUncertainException() => t.syncErrorUncertain,
   SyncException(:final refusal) => switch (refusal) {
     SyncRefusal.invitation => t.syncErrorInvite,
     SyncRefusal.notFound => t.syncErrorNotFound,
@@ -252,10 +254,7 @@ class _SyncScreenState extends State<SyncScreen> {
           }
           try {
             await sync.eraseEverywhere(values[1]);
-          } on SyncException catch (error) {
-            if (error.refusal != SyncRefusal.notFound) {
-              rethrow;
-            }
+          } on OrderUndeliverableException {
             orphan = values[1];
           }
           return null;

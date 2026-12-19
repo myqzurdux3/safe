@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import '../model/vault.dart';
+import 'remote_vault.dart';
 
 /// Une clef de session passée: de quoi relire ce que le serveur porte encore
 /// tant que le nouveau mot de passe n'y a pas été publié.
@@ -25,6 +26,8 @@ class SyncState {
     this.previousKeys = const [],
     this.cleanup = const {},
     this.invite,
+    this.history = const [],
+    this.boundTo,
   });
 
   factory SyncState.fromBytes(Uint8List bytes) {
@@ -48,6 +51,11 @@ class SyncState {
         ],
         cleanup: {...(json['cleanup']! as List<Object?>).cast<String>()},
         invite: json['invite'] as String?,
+        history: (json['history']! as List<Object?>).cast<String>(),
+        boundTo: switch (json['boundTo']) {
+          final String text => base64.decode(text),
+          _ => null,
+        },
       );
     } on FormatException {
       rethrow;
@@ -75,12 +83,21 @@ class SyncState {
   /// Invitation pas encore consommée.
   final String? invite;
 
+  /// Ascendance de [base], la plus récente d'abord; voir [RemoteVault].
+  final List<String> history;
+
+  /// Empreinte du fichier coffre que cet état accompagne. Ne sert qu'à
+  /// l'état en attente: il n'est adopté que si ce coffre a bien été écrit.
+  final Uint8List? boundTo;
+
   SyncState copyWith({
     int? revision,
     Vault? base,
     Uint8List? salt,
     List<PreviousKey>? previousKeys,
     Set<String>? cleanup,
+    List<String>? history,
+    Uint8List? boundTo,
     bool published = false,
   }) => SyncState(
     key: key,
@@ -90,6 +107,8 @@ class SyncState {
     previousKeys: previousKeys ?? this.previousKeys,
     cleanup: cleanup ?? this.cleanup,
     invite: published ? null : invite,
+    history: history ?? this.history,
+    boundTo: boundTo ?? this.boundTo,
   );
 
   Uint8List toBytes() => Uint8List.fromList(
@@ -108,6 +127,8 @@ class SyncState {
       ],
       'cleanup': [...cleanup],
       'invite': invite,
+      'history': history,
+      'boundTo': boundTo == null ? null : base64.encode(boundTo!),
     }),
   );
 }

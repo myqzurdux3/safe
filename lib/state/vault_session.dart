@@ -8,6 +8,7 @@ import '../crypto/vault_crypto.dart';
 import '../model/vault.dart';
 import '../storage/blob_store.dart';
 import '../storage/vault_store.dart';
+import '../sync/remote_vault.dart';
 import '../sync/sync_state.dart';
 import '../sync/sync_store.dart';
 import '../util/clipboard.dart';
@@ -201,7 +202,7 @@ class VaultSession extends ChangeNotifier {
       // blobs non plus: on ouvre tel quel, la conversion sera retentée.
       current = opened;
     }
-    await _settleSync(key);
+    await _settleSync(key, bytes);
     _adopt(key: key, salt: header.salt, params: header.params, vault: current);
     await purgeOrphanBlobs();
   }
@@ -609,7 +610,8 @@ class VaultSession extends ChangeNotifier {
         ),
       );
     });
-    await _blobs.delete(attachment.id);
+    // Une fusion a pu laisser une autre fiche citer le même blob.
+    await dropBlobs({attachment.id});
   }
 
   /// Supprime une entrée et toutes ses pièces jointes.
@@ -624,9 +626,7 @@ class VaultSession extends ChangeNotifier {
           const <VaultAttachment>[];
       return current.remove(entryKey);
     });
-    for (final attachment in detached) {
-      await _blobs.delete(attachment.id);
-    }
+    await dropBlobs({for (final attachment in detached) attachment.id});
   }
 
   /// Met de côté les blobs qu'aucune entrée ne référence, et rend leur nombre.
@@ -699,13 +699,28 @@ class VaultSession extends ChangeNotifier {
   Future<SyncState?> _openSync(SecureKey key) async =>
       _parseSync(await _sync?.read(), key);
 
-  /// Après une coupure en plein changement de mot de passe: garde celui des
-  /// deux états que la clef ouvre.
-  Future<void> _settleSync(SecureKey key) async {
+  /// Après une coupure entre le coffre et son état de synchronisation.
+  ///
+  /// L'état en attente n'est adopté que si [vaultBytes] est bien le coffre
+  /// qu'il accompagne. Que la clef l'ouvre ne suffit pas: un appareil qui
+  /// rejoint un coffre déjà connu garde la même clef, et prendre cet état avec
+  /// l'ancien coffre ferait publier comme supprimé tout ce qui lui manque.
+  Future<void> _settleSync(SecureKey key, Uint8List vaultBytes) async {
     final store = _sync;
+    if (store == null) {
+      return;
+    }
     try {
-      if (store != null && _parseSync(await store.readNext(), key) != null) {
+      final pending = await store.readNext();
+      if (pending == null) {
+        return;
+      }
+      final state = _parseSync(pending, key);
+      if (state != null &&
+          sameBytes(state.boundTo, _crypto.fingerprint(vaultBytes))) {
         await store.commitNext();
+      } else {
+        await store.dropNext();
       }
     } on Exception {
       // Le disque résiste: le coffre doit s'ouvrir quand même.
@@ -720,14 +735,20 @@ class VaultSession extends ChangeNotifier {
     SyncState? state,
   ) async {
     if (state != null) {
-      await _sync!.writeNext(_sealSync(state, key));
+      final bound = state.copyWith(boundTo: _crypto.fingerprint(sealed));
+      await _sync!.writeNext(_sealSync(bound, key));
     }
     // Pas de copie de l'ancienne génération: l'ancien mot de passe l'ouvrirait
     // encore, et changer de mot de passe se fait justement parce qu'il a fuité.
     await _storage.write(sealed, keepPrevious: false);
     _rekeys++;
     if (state != null) {
-      await _sync!.commitNext();
+      try {
+        await _sync!.commitNext();
+      } on Exception {
+        // Le coffre, lui, est écrit: la session doit adopter sa clef. Au pire
+        // cet appareil sera à reconnecter.
+      }
     }
   }
 
@@ -760,17 +781,66 @@ class VaultSession extends ChangeNotifier {
         }
       });
 
-  /// Le coffre courant scellé pour l'envoi, avec le sel de son mot de passe.
-  ({Vault vault, Uint8List sealed, Uint8List salt}) sealForSync() {
+  /// Le coffre courant scellé pour être la [revision] de [vaultId], avec le sel
+  /// de son mot de passe. [history] commence par l'identifiant de cette version.
+  ({Vault vault, Uint8List sealed, Uint8List salt}) sealForSync(
+    Uint8List vaultId,
+    int revision,
+    List<String> history,
+  ) {
     final vault = _vault;
     if (vault == null) {
       throw StateError('Le coffre est verrouillé');
     }
     return (
       vault: vault,
-      sealed: _seal(vault),
+      sealed: _sealRemote(
+        RemoteVault(vault: vault, history: history).toBytes(),
+        RemoteVault.vaultMagic,
+        vaultId,
+        revision,
+      ),
       salt: Uint8List.fromList(_salt!),
     );
+  }
+
+  Uint8List _sealRemote(
+    Uint8List plain,
+    String magic,
+    Uint8List vaultId,
+    int revision,
+  ) {
+    final key = _key;
+    if (key == null) {
+      throw StateError('Le coffre est verrouillé');
+    }
+    return _crypto.sealWithHeader(
+      plain,
+      key,
+      _salt!,
+      _fileParams!,
+      magic: magic,
+      context: RemoteVault.context(vaultId, revision),
+    );
+  }
+
+  RemoteVault _parseRemote(
+    Uint8List sealed,
+    Uint8List vaultId,
+    int revision,
+    SecureKey key,
+  ) {
+    final plain = _crypto.openWithHeader(
+      sealed,
+      key,
+      magic: RemoteVault.vaultMagic,
+      context: RemoteVault.context(vaultId, revision),
+    );
+    try {
+      return RemoteVault.fromBytes(plain);
+    } finally {
+      plain.fillRange(0, plain.length, 0);
+    }
   }
 
   /// Le sel du mot de passe courant.
@@ -806,39 +876,50 @@ class VaultSession extends ChangeNotifier {
   /// Ouvre un coffre venu du serveur, sans y toucher ici.
   ///
   /// Lève [RemotePasswordException] s'il est scellé par un mot de passe
-  /// inconnu de cette session.
-  Vault openRemote(Uint8List sealed, SyncState state) => _withKeyFor(
-    VaultHeader.parse(sealed).salt,
+  /// inconnu de cette session, et [WrongPasswordException] s'il n'a pas été
+  /// scellé pour être la [revision] de [vaultId].
+  RemoteVault openRemote(
+    Uint8List sealed,
+    Uint8List vaultId,
+    int revision,
+    SyncState state,
+  ) => _withKeyFor(
+    VaultCrypto.headerOf(sealed, RemoteVault.vaultMagic).salt,
     state,
-    (key) => _crypto.openWithKey(sealed, key),
+    (key) => _parseRemote(sealed, vaultId, revision, key),
   );
 
-  /// Un ordre d'effacement de [vaultId], que seuls les deux secrets réunis
-  /// permettent de fabriquer.
-  Uint8List sealWipe(Uint8List vaultId) {
-    final key = _key;
-    if (key == null) {
-      throw StateError('Le coffre est verrouillé');
-    }
-    return _crypto.sealWipe(vaultId, key, _salt!, _fileParams!);
-  }
+  /// Un ordre d'effacement, que seuls les deux secrets réunis permettent de
+  /// fabriquer, et qui ne vaut que pour cette [revision].
+  Uint8List sealWipe(Uint8List vaultId, int revision) => _sealRemote(
+    WipeOrder.seal(DateTime.now()),
+    RemoteVault.wipeMagic,
+    vaultId,
+    revision,
+  );
 
   /// Vérifie un ordre d'effacement. Avec [password], le vérifie par ce mot de
   /// passe au lieu de la clef de session. Ne rend la main que s'il est
-  /// authentique.
+  /// authentique et encore valable.
   Future<void> checkWipe(
     Uint8List order,
     Uint8List vaultId,
+    int revision,
     SyncState state, {
     String? password,
   }) async {
-    final header = VaultCrypto.wipeHeader(order);
+    final header = VaultCrypto.headerOf(order, RemoteVault.wipeMagic);
+    void check(SecureKey key) => WipeOrder.check(
+      _crypto.openWithHeader(
+        order,
+        key,
+        magic: RemoteVault.wipeMagic,
+        context: RemoteVault.context(vaultId, revision),
+      ),
+      DateTime.now(),
+    );
     if (password == null) {
-      _withKeyFor(
-        header.salt,
-        state,
-        (key) => _crypto.checkWipe(order, vaultId, key),
-      );
+      _withKeyFor(header.salt, state, check);
       return;
     }
     final key = await _crypto.deriveKeyAsync(
@@ -847,7 +928,7 @@ class VaultSession extends ChangeNotifier {
       header.params,
     );
     try {
-      _crypto.checkWipe(order, vaultId, key);
+      check(key);
     } finally {
       key.dispose();
     }
@@ -877,21 +958,23 @@ class VaultSession extends ChangeNotifier {
   /// coffre, qui en reçoit alors un.
   Future<void> adoptRemote({
     required Uint8List sealed,
+    required Uint8List vaultId,
+    required int revision,
     required String password,
-    required Vault Function(Vault local, Vault remote) merge,
-    required SyncState Function(Vault remote, Uint8List salt) state,
+    required Vault Function(Vault local, RemoteVault remote) merge,
+    required SyncState Function(RemoteVault remote, Uint8List salt) state,
   }) async {
     final generation = _generation;
     if (_vault == null && await _storage.exists()) {
       throw StateError('Le coffre est verrouillé');
     }
-    final header = VaultHeader.parse(sealed);
+    final header = VaultCrypto.headerOf(sealed, RemoteVault.vaultMagic);
     final salt = Uint8List.fromList(header.salt);
     final key = await _crypto.deriveKeyAsync(password, salt, header.params);
     return _serialized(() async {
       final Vault merged;
       try {
-        final remote = _crypto.openWithKey(sealed, key);
+        final remote = _parseRemote(sealed, vaultId, revision, key);
         final open = _vault;
         final oldKey = _key;
         if (generation != _generation ||
@@ -956,10 +1039,13 @@ class VaultSession extends ChangeNotifier {
   /// Le coffre importé n'est pas celui qui était synchronisé: cet appareil est
   /// déconnecté, sans quoi son contenu partirait sur les autres.
   Future<void> replaceVault(Uint8List bytes) => _serialized(() async {
+    // L'état d'abord: une coupure entre les deux laisserait sinon le coffre
+    // importé avec l'état de l'ancien, et ses manques partiraient comme autant
+    // de suppressions.
+    await _sync?.delete();
     await _storage.write(bytes);
     _replacements++;
     lock();
-    await _sync?.delete();
   });
 
   /// Efface tout ce que l'application a écrit sur cet appareil, et verrouille.

@@ -439,18 +439,18 @@ class VaultCrypto {
     }
   }
 
-  static const String wipeMagic = 'SAFEWIP1';
-
-  /// Scelle un ordre d'effacement pour [vaultId].
+  /// Scelle [plaintext] par la clef du mot de passe, avec l'en-tête de coffre.
   ///
-  /// L'en-tête de coffre y figure pour qu'un appareil resté à l'ancien mot de
-  /// passe puisse dériver la bonne clef, et vérifier l'ordre avant d'obéir.
-  Uint8List sealWipe(
-    Uint8List vaultId,
+  /// L'en-tête permet à un appareil resté à l'ancien mot de passe de dériver la
+  /// bonne clef. [magic] et [context] sont authentifiés avec lui.
+  Uint8List sealWithHeader(
+    Uint8List plaintext,
     SecureKey key,
     Uint8List salt,
-    KdfParams params,
-  ) {
+    KdfParams params, {
+    required String magic,
+    required Uint8List context,
+  }) {
     final header = VaultHeader(
       version: VaultHeader.formatVersion,
       params: params,
@@ -458,47 +458,62 @@ class VaultCrypto {
       nonce: _sodium.randombytes.buf(_aead.nonceBytes),
     );
     final clear = Uint8List.fromList([
-      ...utf8.encode(wipeMagic),
+      ...utf8.encode(magic),
       ...header.toBytes(),
     ]);
-    return Uint8List.fromList([
-      ...clear,
-      ..._aead.encrypt(
-        message: vaultId,
-        nonce: header.nonce,
-        key: key,
-        additionalData: clear,
-      ),
-    ]);
+    try {
+      return (BytesBuilder(copy: false)
+            ..add(clear)
+            ..add(
+              _aead.encrypt(
+                message: plaintext,
+                nonce: header.nonce,
+                key: key,
+                additionalData: Uint8List.fromList([...clear, ...context]),
+              ),
+            ))
+          .toBytes();
+    } finally {
+      plaintext.fillRange(0, plaintext.length, 0);
+    }
   }
 
-  /// L'en-tête d'un ordre d'effacement, pour en lire le sel.
-  static VaultHeader wipeHeader(Uint8List bytes) =>
-      VaultHeader.parse(Uint8List.sublistView(bytes, wipeMagic.length));
+  /// L'en-tête d'un objet scellé par [sealWithHeader].
+  static VaultHeader headerOf(Uint8List bytes, String magic) {
+    if (!hasMagic(bytes, magic)) {
+      throw FormatException('Objet $magic attendu');
+    }
+    return VaultHeader.parse(Uint8List.sublistView(bytes, magic.length));
+  }
 
-  /// Lève [WrongPasswordException] si l'ordre n'est pas authentique.
-  void checkWipe(Uint8List bytes, Uint8List vaultId, SecureKey key) {
-    final end = wipeMagic.length + VaultHeader.length;
-    final Uint8List named;
+  /// Ouvre ce que [sealWithHeader] a scellé. Lève [WrongPasswordException] si
+  /// la clef ou le contexte ne convient pas.
+  Uint8List openWithHeader(
+    Uint8List bytes,
+    SecureKey key, {
+    required String magic,
+    required Uint8List context,
+  }) {
+    final header = headerOf(bytes, magic);
+    final end = magic.length + VaultHeader.length;
     try {
-      named = _aead.decrypt(
+      return _aead.decrypt(
         cipherText: Uint8List.sublistView(bytes, end),
-        nonce: wipeHeader(bytes).nonce,
+        nonce: header.nonce,
         key: key,
-        additionalData: Uint8List.sublistView(bytes, 0, end),
+        additionalData: Uint8List.fromList([
+          ...bytes.sublist(0, end),
+          ...context,
+        ]),
       );
     } on SodiumException {
       throw const WrongPasswordException();
     }
-    if (named.length != vaultId.length) {
-      throw const WrongPasswordException();
-    }
-    for (var i = 0; i < named.length; i++) {
-      if (named[i] != vaultId[i]) {
-        throw const WrongPasswordException();
-      }
-    }
   }
+
+  /// Empreinte de [bytes], pour reconnaître un fichier.
+  Uint8List fingerprint(Uint8List bytes) =>
+      _sodium.crypto.genericHash(message: bytes, outLen: 32);
 
   SodiumSumo get sodium => _sodium;
 

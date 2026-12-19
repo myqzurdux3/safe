@@ -33,6 +33,9 @@ class _MemorySyncStore implements SyncStore {
   }
 
   @override
+  Future<void> dropNext() async => next = null;
+
+  @override
   Future<void> delete() async => current = next = null;
 }
 

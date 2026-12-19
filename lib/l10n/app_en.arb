@@ -207,7 +207,7 @@
   "syncEraseWordHint": "Type {word}",
   "syncEraseWordWrong": "Type {word} to confirm",
   "syncErase": "Erase",
-  "syncEraseOnlyHereBody": "The server no longer knows this vault, so the other devices cannot receive the order. Erase only this one?",
+  "syncEraseOnlyHereBody": "The server cannot pass the order on: it no longer knows this vault, or is offering refused content. The other devices will not be erased. Erase only this one?",
   "syncEraseOnlyHere": "Erase here",
   "syncErrorPassword": "Wrong password",
   "syncErrorKey": "Long key mistyped or incomplete",
@@ -217,6 +217,7 @@
   "syncErrorErased": "This vault was erased everywhere",
   "syncErrorThrottled": "Too many attempts. Try again in ten minutes",
   "syncErrorOffline": "Server unreachable: nothing was changed",
+  "syncErrorUncertain": "Order sent but not confirmed. Nothing is erased here for now; the order may have reached the server and can still erase every device. Try again to confirm it. To keep the vault, export it now",
   "syncErrorFailed": "Failed: nothing was confirmed",
   "settingsImportedSyncOff": "Vault imported, sync turned off on this device. Unlock it with the imported vault's password"
 }

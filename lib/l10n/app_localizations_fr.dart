@@ -698,7 +698,7 @@ class LFr extends L {
 
   @override
   String get syncEraseOnlyHereBody =>
-      'Le serveur ne connaît plus ce coffre: les autres appareils ne peuvent pas recevoir l\'ordre. Effacer celui-ci seulement ?';
+      'Le serveur ne peut pas transmettre l\'ordre: il ne connaît plus ce coffre, ou présente un contenu refusé. Les autres appareils ne seront pas effacés. Effacer celui-ci seulement ?';
 
   @override
   String get syncEraseOnlyHere => 'Effacer ici';
@@ -727,6 +727,10 @@ class LFr extends L {
 
   @override
   String get syncErrorOffline => 'Serveur injoignable: rien n\'a été changé';
+
+  @override
+  String get syncErrorUncertain =>
+      'Ordre envoyé, mais sans confirmation. Rien n\'est effacé ici pour l\'instant; l\'ordre a pu atteindre le serveur et peut encore effacer tous les appareils. Réessayer pour le confirmer. Pour garder le coffre, l\'exporter maintenant';
 
   @override
   String get syncErrorFailed => 'Échec: rien n\'a été confirmé';

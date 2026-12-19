@@ -1228,7 +1228,7 @@ abstract class L {
   /// No description provided for @syncEraseOnlyHereBody.
   ///
   /// In fr, this message translates to:
-  /// **'Le serveur ne connaît plus ce coffre: les autres appareils ne peuvent pas recevoir l\'ordre. Effacer celui-ci seulement ?'**
+  /// **'Le serveur ne peut pas transmettre l\'ordre: il ne connaît plus ce coffre, ou présente un contenu refusé. Les autres appareils ne seront pas effacés. Effacer celui-ci seulement ?'**
   String get syncEraseOnlyHereBody;
 
   /// No description provided for @syncEraseOnlyHere.
@@ -1284,6 +1284,12 @@ abstract class L {
   /// In fr, this message translates to:
   /// **'Serveur injoignable: rien n\'a été changé'**
   String get syncErrorOffline;
+
+  /// No description provided for @syncErrorUncertain.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ordre envoyé, mais sans confirmation. Rien n\'est effacé ici pour l\'instant; l\'ordre a pu atteindre le serveur et peut encore effacer tous les appareils. Réessayer pour le confirmer. Pour garder le coffre, l\'exporter maintenant'**
+  String get syncErrorUncertain;
 
   /// No description provided for @syncErrorFailed.
   ///
