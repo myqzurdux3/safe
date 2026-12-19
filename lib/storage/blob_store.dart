@@ -42,6 +42,10 @@ abstract interface class BlobStore {
   /// ceux de l'ancien coffre le deviennent d'un coup.
   Future<void> quarantine(String id);
 
+  /// Remet en place un blob mis de côté. Sans effet s'il n'y est pas, ou si un
+  /// blob du même identifiant est déjà en place.
+  Future<void> unquarantine(String id);
+
   /// Efface les temporaires laissés par un [put] interrompu, et rend leur
   /// nombre. Eux sont du déchet certain: incomplets et référencés par personne.
   Future<int> sweepTemporaries();
@@ -89,6 +93,16 @@ class BlobFileStore implements BlobStore {
     }
     await createPrivateDirectory(quarantineDirectory);
     await source.rename('${quarantineDirectory.path}/$id.blob');
+  }
+
+  @override
+  Future<void> unquarantine(String id) async {
+    final destination = _file(id);
+    final source = File('${quarantineDirectory.path}/$id.blob');
+    if (await destination.exists() || !await source.exists()) {
+      return;
+    }
+    await source.rename(destination.path);
   }
 
   @override

@@ -66,6 +66,10 @@ class VaultSession extends ChangeNotifier {
   /// abandonne son effet en mémoire s'il a changé.
   int _generation = 0;
 
+  /// Nombre de changements de clef du fichier. À la différence de
+  /// [_generation], un verrouillage n'y touche pas.
+  int _rekeys = 0;
+
   /// File d'attente des écritures.
   ///
   /// Deux sauvegardes en vol en même temps se marchent dessus: chacune part
@@ -153,8 +157,90 @@ class VaultSession extends ChangeNotifier {
       key.dispose();
       rethrow;
     }
-    _adopt(key: key, salt: header.salt, params: header.params, vault: opened);
+    // Converti avant d'ouvrir la session: rien ne peut alors modifier le
+    // coffre pendant ce temps. Une seule fois par coffre.
+    Vault current = opened;
+    try {
+      current = await _withContentKeys(opened, key);
+      if (!identical(current, opened)) {
+        await _storage.write(
+          _crypto.seal(current, key, header.salt, header.params),
+        );
+      }
+    } catch (_) {
+      // Disque plein, par exemple. Le coffre sur le disque n'a pas bougé et ses
+      // blobs non plus: on ouvre tel quel, la conversion sera retentée.
+      current = opened;
+    }
+    _adopt(key: key, salt: header.salt, params: header.params, vault: current);
     await purgeOrphanBlobs();
+  }
+
+  /// Pièces jointes que le mot de passe courant n'ouvre pas.
+  ///
+  /// Elles datent d'avant un changement de mot de passe, du temps où celui-ci
+  /// ne suivait pas les blobs. Leur fichier est laissé en place.
+  Set<String> get unreadableAttachments => Set.unmodifiable(_unreadable);
+
+  Set<String> _unreadable = {};
+
+  /// Donne sa propre clef à chaque pièce jointe qui n'en a pas.
+  ///
+  /// Le contenu est ré-écrit sous un identifiant neuf: l'ancien blob reste
+  /// intact tant que le coffre n'a pas été sauvegardé, et part ensuite en
+  /// quarantaine, d'où la copie de sauvegarde sait le reprendre. Rend [vault]
+  /// lui-même s'il n'y avait rien à convertir.
+  Future<Vault> _withContentKeys(Vault vault, SecureKey key) async {
+    final unreadable = <String>{};
+    final converted = <String, VaultAttachment>{};
+    for (final entry in vault.entries) {
+      for (final attachment in entry.attachments) {
+        if (attachment.contentKey != null) {
+          continue;
+        }
+        final Uint8List plain;
+        try {
+          plain = _crypto.openBytes(await _blobs.get(attachment.id), key);
+        } catch (_) {
+          // Blob absent, abîmé, ou scellé par un ancien mot de passe.
+          unreadable.add(attachment.id);
+          continue;
+        }
+        final contentKey = _crypto.newContentKey();
+        final id = _crypto.newBlobId();
+        final Uint8List sealed;
+        try {
+          sealed = _crypto.sealAttachment(plain, contentKey);
+        } finally {
+          plain.fillRange(0, plain.length, 0);
+        }
+        await _blobs.put(id, sealed);
+        converted[attachment.id] = VaultAttachment(
+          id: id,
+          name: attachment.name,
+          mimeType: attachment.mimeType,
+          size: attachment.size,
+          created: attachment.created,
+          contentKey: contentKey,
+        );
+      }
+    }
+    _unreadable = unreadable;
+    if (converted.isEmpty) {
+      return vault;
+    }
+    return Vault([
+      for (final entry in vault.entries)
+        VaultEntry(
+          key: entry.key,
+          value: entry.value,
+          created: entry.created,
+          updated: entry.updated,
+          attachments: [
+            for (final a in entry.attachments) converted[a.id] ?? a,
+          ],
+        ),
+    ]);
   }
 
   /// Ferme la session: clé libérée, contenu oublié, presse-papier nettoyé.
@@ -167,6 +253,7 @@ class VaultSession extends ChangeNotifier {
     _salt = null;
     _fileParams = null;
     _vault = null;
+    _unreadable = {};
     unawaited(_clipboard.clearNow());
     notifyListeners();
   }
@@ -181,7 +268,15 @@ class VaultSession extends ChangeNotifier {
     // que la sauvegarde, elle, a bien été demandée avant.
     final sealed = _seal(vault);
     final generation = _generation;
-    return _serialized(() => _commit(vault, sealed, generation));
+    final rekeys = _rekeys;
+    return _serialized(() {
+      if (rekeys == _rekeys) {
+        return _commit(vault, sealed, generation);
+      }
+      // Le mot de passe a changé pendant l'attente: écrire ces octets-là
+      // ramènerait l'ancien. `_seal` lève si le coffre s'est verrouillé depuis.
+      return _commit(vault, _seal(vault), _generation);
+    });
   }
 
   /// Enchaîne [action] derrière les écritures déjà en cours.
@@ -233,10 +328,9 @@ class VaultSession extends ChangeNotifier {
 
   /// Ré-chiffre le coffre courant sous [newPassword], avec un sel neuf.
   ///
-  /// Comme [save]: le chiffrement se fait tout de suite, seule l'écriture passe
-  /// par la file. Un verrouillage pendant l'écriture ne l'annule donc pas — le
-  /// nouveau mot de passe est bien celui du fichier — mais ne rouvre pas la
-  /// session.
+  /// Un verrouillage avant l'écriture abandonne le changement. Pendant
+  /// l'écriture, il ne l'annule pas — le nouveau mot de passe est bien celui du
+  /// fichier — mais la session ne se rouvre pas.
   Future<void> changePassword(String newPassword) async {
     if (_vault == null) {
       throw StateError('Le coffre est verrouillé');
@@ -246,24 +340,33 @@ class VaultSession extends ChangeNotifier {
     // La dérivation est longue: le coffre peut être verrouillé pendant. Rien
     // n'ayant encore été écrit, on abandonne franchement.
     final key = await _crypto.deriveKeyAsync(newPassword, salt, _kdfParams);
-    final current = _vault;
-    if (generation != _generation || current == null) {
-      key.dispose();
-      throw StateError('Le coffre est verrouillé');
-    }
-    final Uint8List sealed;
-    try {
-      sealed = _crypto.seal(current, key, salt, _kdfParams);
-    } catch (_) {
-      key.dispose();
-      rethrow;
-    }
     return _serialized(() async {
+      // Relu une fois la file libre: une sauvegarde demandée pendant la
+      // dérivation vient peut-être seulement d'aboutir, et sceller une photo
+      // prise avant elle l'effacerait.
+      final oldKey = _key;
+      final open = _vault;
+      if (generation != _generation || open == null || oldKey == null) {
+        key.dispose();
+        throw StateError('Le coffre est verrouillé');
+      }
+      final Vault current;
       try {
+        // Les pièces jointes encore scellées par l'ancien mot de passe doivent
+        // recevoir leur clef maintenant: après, plus rien ne les ouvrirait. Un
+        // échec ici abandonne le changement.
+        current = await _withContentKeys(open, oldKey);
+        if (generation != _generation) {
+          throw StateError('Le coffre est verrouillé');
+        }
         // Pas de copie de l'ancienne génération: l'ancien mot de passe
         // l'ouvrirait encore, et changer de mot de passe se fait justement
         // parce qu'il a fuité.
-        await _storage.write(sealed, keepPrevious: false);
+        await _storage.write(
+          _crypto.seal(current, key, salt, _kdfParams),
+          keepPrevious: false,
+        );
+        _rekeys++;
       } catch (_) {
         key.dispose();
         rethrow;
@@ -316,7 +419,14 @@ class VaultSession extends ChangeNotifier {
       throw StateError('Aucune sauvegarde à restaurer');
     }
     final restored = _crypto.openWithKey(bytes, key);
-    await _mutate((_) => restored);
+    // La copie peut désigner des blobs mis de côté depuis qu'elle a été faite.
+    for (final entry in restored.entries) {
+      for (final attachment in entry.attachments) {
+        await _blobs.unquarantine(attachment.id);
+      }
+    }
+    final usable = await _withContentKeys(restored, key);
+    await _mutate((_) => usable);
   }
 
   /// Attache un fichier à l'entrée [entryKey].
@@ -337,27 +447,28 @@ class VaultSession extends ChangeNotifier {
     if (bytes.length > maxAttachmentBytes) {
       throw AttachmentTooLargeException(bytes.length);
     }
-    final key = _key;
     final vault = _vault;
-    if (key == null || vault == null) {
+    if (vault == null) {
       throw StateError('Le coffre est verrouillé');
     }
     if (vault.entries.where((e) => _sameKey(e.key, entryKey)).isEmpty) {
       throw StateError('Aucune entrée nommée $entryKey');
     }
 
+    final contentKey = _crypto.newContentKey();
     final attachment = VaultAttachment(
       id: _crypto.newBlobId(),
       name: name,
       mimeType: mimeType,
       size: bytes.length,
       created: DateTime.now().toUtc(),
+      contentKey: contentKey,
     );
     // Le blob d'abord, la référence ensuite: l'ordre inverse laisserait le
     // coffre pointer vers un fichier absent si l'écriture échouait.
     final Uint8List sealedBytes;
     try {
-      sealedBytes = _crypto.sealBytes(bytes, key);
+      sealedBytes = _crypto.sealAttachment(bytes, contentKey);
     } finally {
       // Le contenu en clair vient d'un fichier choisi par l'utilisateur: une
       // fois chiffré, il n'a plus de raison de traîner sur le tas. Le tampon
@@ -401,7 +512,10 @@ class VaultSession extends ChangeNotifier {
     if (bytes.length > maxAttachmentBytes + BlobHeader.length + 16) {
       throw AttachmentTooLargeException(bytes.length);
     }
-    return _crypto.openBytes(bytes, key);
+    final contentKey = attachment.contentKey;
+    return contentKey == null
+        ? _crypto.openBytes(bytes, key)
+        : _crypto.openAttachment(bytes, contentKey);
   }
 
   /// Détache un fichier et efface son blob.

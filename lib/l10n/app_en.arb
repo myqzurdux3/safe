@@ -95,6 +95,7 @@
   "attachmentTooBig": "File too large ({size}); {max} at most",
   "attachmentAddFailed": "Couldn't attach this file",
   "attachmentReadFailed": "Couldn't read it: the attachment is missing, or the vault is locked",
+  "attachmentUnreadable": "Unreadable: file missing, or encrypted with an old password",
   "attachmentSavedPlain": "Saved unencrypted to {path}",
   "attachmentExportFailed": "Couldn't export: the attachment is missing, or the vault is locked",
   "attachmentDeleteTitle": "Delete this attachment?",

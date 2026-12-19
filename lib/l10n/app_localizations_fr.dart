@@ -308,6 +308,10 @@ class LFr extends L {
       'Lecture impossible: pièce jointe absente ou coffre verrouillé';
 
   @override
+  String get attachmentUnreadable =>
+      'Illisible: fichier absent, ou chiffré par un ancien mot de passe';
+
+  @override
   String attachmentSavedPlain(String path) {
     return 'Enregistré en clair dans $path';
   }

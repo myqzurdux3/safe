@@ -119,6 +119,15 @@ class MemoryBlobStore implements BlobStore {
   }
 
   @override
+  Future<void> unquarantine(String id) async {
+    final bytes = quarantined[id];
+    if (bytes != null && !contents.containsKey(id)) {
+      contents[id] = bytes;
+      quarantined.remove(id);
+    }
+  }
+
+  @override
   Future<int> sweepTemporaries() async => 0;
 
   @override

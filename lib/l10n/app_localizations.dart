@@ -601,6 +601,12 @@ abstract class L {
   /// **'Lecture impossible: pièce jointe absente ou coffre verrouillé'**
   String get attachmentReadFailed;
 
+  /// No description provided for @attachmentUnreadable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Illisible: fichier absent, ou chiffré par un ancien mot de passe'**
+  String get attachmentUnreadable;
+
   /// No description provided for @attachmentSavedPlain.
   ///
   /// In fr, this message translates to:

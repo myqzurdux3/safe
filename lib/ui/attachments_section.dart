@@ -326,7 +326,11 @@ class _AttachmentsSectionState extends State<AttachmentsSection> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(formatBytes(t, attachment.size)),
+              subtitle: Text(
+                widget.session.unreadableAttachments.contains(attachment.id)
+                    ? t.attachmentUnreadable
+                    : formatBytes(t, attachment.size),
+              ),
               onTap: _busy ? null : () => _open(attachment),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,

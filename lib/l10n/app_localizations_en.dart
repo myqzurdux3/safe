@@ -306,6 +306,10 @@ class LEn extends L {
       'Couldn\'t read it: the attachment is missing, or the vault is locked';
 
   @override
+  String get attachmentUnreadable =>
+      'Unreadable: file missing, or encrypted with an old password';
+
+  @override
   String attachmentSavedPlain(String path) {
     return 'Saved unencrypted to $path';
   }

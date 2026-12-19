@@ -88,6 +88,7 @@ class VaultAttachment {
     required this.mimeType,
     required this.size,
     required this.created,
+    this.contentKey,
   });
 
   factory VaultAttachment._fromJson(Map<String, dynamic> json) =>
@@ -99,6 +100,7 @@ class VaultAttachment {
         mimeType: _string(json, 'mime'),
         size: _int(json, 'size'),
         created: _date(json, 'created'),
+        contentKey: _checkedContentKey(json['ck']),
       );
 
   /// Identifiant du blob sur le disque; sans rapport avec le nom du fichier,
@@ -110,6 +112,31 @@ class VaultAttachment {
   /// Taille du contenu en clair, en octets.
   final int size;
   final DateTime created;
+
+  /// Clef de chiffrement du blob, 32 octets en base64.
+  ///
+  /// Propre à chaque pièce jointe, et rangée dans le coffre: changer de mot de
+  /// passe ré-chiffre le coffre et n'a donc pas à toucher aux blobs. `null`
+  /// pour une pièce jointe d'avant ce champ, chiffrée par la clef dérivée du
+  /// mot de passe — un changement de mot de passe la rendait illisible. Le
+  /// déverrouillage les convertit.
+  final String? contentKey;
+
+  static String? _checkedContentKey(Object? raw) {
+    if (raw == null) {
+      return null;
+    }
+    if (raw is! String) {
+      throw const FormatException('Clef de pièce jointe invalide');
+    }
+    if (base64.decode(raw).length != contentKeyLength) {
+      throw const FormatException('Clef de pièce jointe invalide');
+    }
+    return raw;
+  }
+
+  /// Taille d'une [contentKey] décodée, en octets.
+  static const int contentKeyLength = 32;
 
   static String _checkedId(Object? raw) {
     try {
@@ -127,6 +154,7 @@ class VaultAttachment {
     'mime': mimeType,
     'size': size,
     'created': created.millisecondsSinceEpoch,
+    if (contentKey != null) 'ck': contentKey,
   };
 }
 
@@ -226,7 +254,8 @@ class Vault {
     if (decoded is! Map<String, dynamic>) {
       throw const FormatException('Contenu de coffre illisible');
     }
-    if (decoded['v'] != formatVersion) {
+    final version = decoded['v'];
+    if (version != 1 && version != formatVersion) {
       throw FormatException('Version de coffre inconnue: ${decoded['v']}');
     }
     final rawEntries = decoded['entries'];
@@ -249,7 +278,17 @@ class Vault {
   }
 
   /// Version du clair sérialisé, indépendante de la version du fichier.
-  static const int formatVersion = 1;
+  ///
+  /// La 2 ajoute la clef propre à chaque pièce jointe. Elle n'est écrite que
+  /// si le coffre en contient une: une application plus ancienne ignorerait ce
+  /// champ et le perdrait à la première sauvegarde, autant qu'elle refuse
+  /// d'ouvrir. Un coffre qui n'en a pas reste lisible partout.
+  static const int formatVersion = 2;
+
+  int get _writtenVersion =>
+      entries.any((e) => e.attachments.any((a) => a.contentKey != null))
+      ? formatVersion
+      : 1;
 
   /// Entrées triées par clef, casse ignorée. Non modifiable.
   final List<VaultEntry> entries;
@@ -264,7 +303,7 @@ class Vault {
   /// Le résultat est identique octet pour octet: un coffre déjà écrit se relit.
   Uint8List toBytes() {
     final encoded = JsonUtf8Encoder().convert({
-      'v': formatVersion,
+      'v': _writtenVersion,
       'entries': [for (final entry in entries) entry._toJson()],
     });
     return encoded is Uint8List ? encoded : Uint8List.fromList(encoded);

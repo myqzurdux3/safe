@@ -107,6 +107,7 @@
   "@attachmentTooBig": { "placeholders": { "size": { "type": "String" }, "max": { "type": "String" } } },
   "attachmentAddFailed": "Impossible de joindre ce fichier",
   "attachmentReadFailed": "Lecture impossible: pièce jointe absente ou coffre verrouillé",
+  "attachmentUnreadable": "Illisible: fichier absent, ou chiffré par un ancien mot de passe",
   "attachmentSavedPlain": "Enregistré en clair dans {path}",
   "@attachmentSavedPlain": { "placeholders": { "path": { "type": "String" } } },
   "attachmentExportFailed": "Export impossible: pièce jointe absente ou coffre verrouillé",

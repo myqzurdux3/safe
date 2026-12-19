@@ -238,6 +238,34 @@ class VaultCrypto {
       .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
       .join();
 
+  /// Tire la clef propre à une pièce jointe, en base64.
+  String newContentKey() =>
+      base64.encode(_sodium.randombytes.buf(_aead.keyBytes));
+
+  /// Chiffre une pièce jointe avec sa propre clef.
+  Uint8List sealAttachment(Uint8List plaintext, String contentKey) =>
+      _withContentKey(contentKey, (key) => sealBytes(plaintext, key));
+
+  /// Déchiffre une pièce jointe avec sa propre clef. Mêmes erreurs que
+  /// [openBytes].
+  Uint8List openAttachment(Uint8List blobBytes, String contentKey) =>
+      _withContentKey(contentKey, (key) => openBytes(blobBytes, key));
+
+  T _withContentKey<T>(String contentKey, T Function(SecureKey key) action) {
+    final raw = base64.decode(contentKey);
+    final SecureKey key;
+    try {
+      key = SecureKey.fromList(_sodium, raw);
+    } finally {
+      raw.fillRange(0, raw.length, 0);
+    }
+    try {
+      return action(key);
+    } finally {
+      key.dispose();
+    }
+  }
+
   /// Dérive la clé de chiffrement à partir du mot de passe maître.
   ///
   /// Opération volontairement coûteuse: c'est elle qui protège un fichier volé.
@@ -320,7 +348,7 @@ class VaultCrypto {
     }
   }
 
-  /// Chiffre le contenu d'une pièce jointe avec la clé de session.
+  /// Chiffre le contenu d'une pièce jointe avec [key].
   ///
   /// Chaque appel tire son propre nonce; l'en-tête sert de données associées,
   /// comme pour le coffre.
