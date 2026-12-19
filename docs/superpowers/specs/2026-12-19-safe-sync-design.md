@@ -108,7 +108,13 @@ au plus. Les blobs partent avant le coffre qui les cite.
 Il voit: adresses IP, heures, tailles approchées, nombre de pièces jointes.
 Il peut: refuser le service, perdre sa copie, présenter à un appareil **neuf**
 une ancienne version. Un appareil déjà connecté refuse toute révision
-antérieure à la dernière qu'il a vue.
+antérieure à la dernière qu'il a vue, et fusionne par union une autre branche
+(§5).
+
+Après la restauration d'une sauvegarde du serveur, si tous les appareils ont
+dépassé la révision restaurée, tous la refusent: rien n'est perdu, mais plus
+rien ne se synchronise. Il faut effacer du serveur, puis recommencer avec une
+nouvelle invitation.
 Il ne peut pas: lire, modifier, ni fabriquer un ordre d'effacement.
 
 Qui détient la clef longue **sans** le mot de passe peut effacer ou remplacer la

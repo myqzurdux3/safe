@@ -90,6 +90,9 @@ class VaultSession extends ChangeNotifier {
   /// [_generation], un verrouillage n'y touche pas.
   int _rekeys = 0;
 
+  /// Un état de synchronisation attend encore d'être mis en place.
+  bool _syncPending = false;
+
   /// Nombre de fois où le fichier coffre a été effacé ou remplacé de
   /// l'extérieur. Une sauvegarde demandée avant ne doit pas le faire revenir.
   int _replacements = 0;
@@ -367,6 +370,9 @@ class VaultSession extends ChangeNotifier {
     int generation, {
     bool background = false,
   }) async {
+    // Avant: une fois ce coffre écrit, l'état en attente ne lui correspondrait
+    // plus, et la clef longue serait perdue.
+    await _finishSync();
     await _storage.write(sealed);
     if (generation != _generation) {
       return;
@@ -696,8 +702,24 @@ class VaultSession extends ChangeNotifier {
     }
   }
 
-  Future<SyncState?> _openSync(SecureKey key) async =>
-      _parseSync(await _sync?.read(), key);
+  Future<SyncState?> _openSync(SecureKey key) async {
+    await _finishSync();
+    return _parseSync(await _sync?.read(), key);
+  }
+
+  /// Met en place l'état en attente, si ce n'est pas déjà fait. Ne lève pas: un
+  /// échec laisse l'état en attente, et sera retenté.
+  Future<void> _finishSync() async {
+    if (!_syncPending) {
+      return;
+    }
+    try {
+      await _sync!.commitNext();
+      _syncPending = false;
+    } on Exception {
+      // Retenté à la prochaine lecture ou écriture.
+    }
+  }
 
   /// Après une coupure entre le coffre et son état de synchronisation.
   ///
@@ -707,6 +729,7 @@ class VaultSession extends ChangeNotifier {
   /// l'ancien coffre ferait publier comme supprimé tout ce qui lui manque.
   Future<void> _settleSync(SecureKey key, Uint8List vaultBytes) async {
     final store = _sync;
+    _syncPending = false;
     if (store == null) {
       return;
     }
@@ -743,12 +766,10 @@ class VaultSession extends ChangeNotifier {
     await _storage.write(sealed, keepPrevious: false);
     _rekeys++;
     if (state != null) {
-      try {
-        await _sync!.commitNext();
-      } on Exception {
-        // Le coffre, lui, est écrit: la session doit adopter sa clef. Au pire
-        // cet appareil sera à reconnecter.
-      }
+      // Le coffre, lui, est écrit: même en cas d'échec ici, la session doit
+      // adopter sa clef.
+      _syncPending = true;
+      await _finishSync();
     }
   }
 
@@ -1042,8 +1063,17 @@ class VaultSession extends ChangeNotifier {
     // L'état d'abord: une coupure entre les deux laisserait sinon le coffre
     // importé avec l'état de l'ancien, et ses manques partiraient comme autant
     // de suppressions.
+    final state = await _sync?.read();
     await _sync?.delete();
-    await _storage.write(bytes);
+    try {
+      await _storage.write(bytes);
+    } catch (_) {
+      // Le coffre n'a pas changé: rien ne justifie de perdre la clef longue.
+      if (state != null) {
+        await _sync!.write(state);
+      }
+      rethrow;
+    }
     _replacements++;
     lock();
   });

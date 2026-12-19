@@ -73,6 +73,14 @@ Effacer depuis l'application supprime les fichiers aussitôt. Trois choses
 
 Ce qui survit ainsi ne se lit qu'avec la clef longue **et** le mot de passe.
 
+## Après une sauvegarde restaurée
+
+Les appareils refusent une version plus ancienne que la leur et affichent une
+erreur. Aucun coffre local n'est touché. Pour repartir: sur l'appareil le plus à
+jour, « Effacer du serveur », puis activer avec une nouvelle invitation; sur les
+autres, « Déconnecter cet appareil » puis « Rejoindre » avec la nouvelle clef
+longue. Les contenus sont réunis.
+
 ## Tests
 
 ```bash

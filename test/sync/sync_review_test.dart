@@ -10,6 +10,7 @@ import 'package:safe/sync/sync_client.dart';
 import 'package:safe/sync/sync_crypto.dart';
 import 'package:safe/sync/sync_engine.dart';
 import 'package:safe/sync/sync_key.dart';
+import 'package:safe/sync/sync_state.dart';
 import 'package:safe/sync/sync_store.dart';
 import 'package:safe/util/clipboard.dart';
 
@@ -28,6 +29,20 @@ class _FullDisk extends VaultFile {
       throw const FileSystemException('Plus de place');
     }
     return super.write(bytes, keepPrevious: keepPrevious);
+  }
+}
+
+class _StuckSync extends SyncFile {
+  _StuckSync(super.directory);
+
+  bool stuck = false;
+
+  @override
+  Future<void> commitNext() {
+    if (stuck) {
+      throw const FileSystemException('Renommage refusé');
+    }
+    return super.commitNext();
   }
 }
 
@@ -140,6 +155,55 @@ void main() {
     await a.engine.syncNow();
     expect(a.content, {'gmail': 'un', 'banque': 'x'});
     expect(await SyncFile(dir).readNext(), isNull);
+  });
+
+  group('un disque qui résiste ne fait pas perdre la clef longue', () {
+    late _FullDisk storage;
+    late _StuckSync sync;
+    late VaultSession session;
+    final state = SyncState(key: 'la clef', revision: 3, base: Vault.empty);
+
+    setUp(() async {
+      final dir = await Directory.systemTemp.createTemp('safe-review');
+      storage = _FullDisk(dir);
+      sync = _StuckSync(dir);
+      session = VaultSession(
+        crypto: await testCrypto(),
+        storage: storage,
+        blobs: BlobFileStore(Directory('${dir.path}/blobs')),
+        clipboard: SecureClipboard(),
+        autoLockDelay: const Duration(minutes: 10),
+        kdfParams: testKdfParams,
+        sync: sync,
+      );
+      addTearDown(() async {
+        session.dispose();
+        await dir.delete(recursive: true);
+      });
+      await session.create(testPassword);
+      await session.updateSync((_) => state);
+    });
+
+    test('import raté', () async {
+      final other = await storage.read();
+      storage.full = true;
+      await expectLater(session.replaceVault(other), throwsA(anything));
+      storage.full = false;
+      expect((await session.readSync())?.key, 'la clef');
+    });
+
+    test('état non mis en place après un changement de mot de passe', () async {
+      sync.stuck = true;
+      await session.changePassword('un autre mot de passe');
+      sync.stuck = false;
+      await session.mutate(
+        (v) => v.upsert(VaultEntry.now(key: 'k', value: 'v')),
+      );
+      session.lock();
+      await session.unlock('un autre mot de passe');
+      expect((await session.readSync())?.key, 'la clef');
+      expect(session.vault!.find('k')?.value, 'v');
+    });
   });
 
   test('un effacement avorté ne sert pas plus tard', () async {
