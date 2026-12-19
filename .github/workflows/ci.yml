@@ -34,6 +34,15 @@ jobs:
 
       - run: flutter test
 
+      - name: Serveur de synchronisation
+        working-directory: server
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed .
+          dart analyze --fatal-infos
+          dart test
+          dart compile exe bin/safe_server.dart -o /tmp/safe-server
+
       # Compile réellement les deux cibles: une régression de build ne se voit
       # ni dans l'analyse ni dans les tests. libsodium est compilée ici par le
       # build hook de package:sodium, d'où l'étape la plus longue.

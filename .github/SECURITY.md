@@ -15,10 +15,16 @@ fichier, de la dérivation, de l'usage de l'AEAD, du stockage des pièces
 jointes, fuite par le presse-papier, par le clavier, par les sauvegardes du
 système, par les captures d'écran.
 
+Et pour la synchronisation: tout ce qui laisserait le serveur lire un contenu,
+faire accepter une version altérée ou périmée à un appareil déjà connecté, ou
+déclencher un effacement.
+
 ## Ce qui n'en est pas une
 
 Le modèle de menace est décrit dans
-[docs/superpowers/specs/2026-08-14-safe-design.md](../docs/superpowers/specs/2026-08-14-safe-design.md).
+[docs/superpowers/specs/2026-08-14-safe-design.md](../docs/superpowers/specs/2026-08-14-safe-design.md),
+et celui de la synchronisation dans
+[docs/superpowers/specs/2026-12-19-safe-sync-design.md](../docs/superpowers/specs/2026-12-19-safe-sync-design.md).
 Sont hors périmètre, et assumés:
 
 - un appareil déjà compromis: root, enregistreur de frappe, débogueur attaché;

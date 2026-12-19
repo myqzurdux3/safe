@@ -3,6 +3,9 @@
 Date: 2026-08-14
 Statut: approuvé en brainstorming, à transformer en plan d'implémentation
 
+> Complété le 2026-12-19 par une synchronisation facultative:
+> `2026-12-19-safe-sync-design.md`.
+
 ## 1. But
 
 Application minimaliste où l'utilisateur enregistre des paires clef/valeur

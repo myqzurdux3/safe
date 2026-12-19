@@ -1,0 +1,9 @@
+# Remplacer par le vrai nom de domaine. Caddy obtient et renouvelle le
+# certificat tout seul, et n'écrit pas de journal d'accès sans directive `log`.
+sync.example.org {
+	request_body {
+		max_size 33MB
+	}
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8787
+}

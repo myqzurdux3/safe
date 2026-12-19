@@ -6,7 +6,8 @@
 
 <p align="center">
   Un coffre à secrets chiffré, pour Android et Linux.<br>
-  Pas de compte, pas de serveur, pas de synchronisation : rien ne quitte l'appareil.
+  Hors ligne par défaut : rien ne quitte l'appareil. Synchronisation facultative,<br>
+  chiffrée de bout en bout, par votre propre serveur.
 </p>
 
 <p align="center">
@@ -53,8 +54,10 @@ codes, des notes; tout est chiffré en bloc par un mot de passe maître.
 - Restaurer l'état d'avant la dernière modification, depuis la copie conservée
   à côté du coffre
 
-Pas de compte, pas de serveur, pas de synchronisation automatique, pas de
-remplissage de formulaires.
+- Synchroniser plusieurs appareils par un serveur qu'on héberge soi-même,
+  **si on l'active**; sinon l'application n'ouvre aucune connexion
+
+Pas de service en ligne fourni, pas de remplissage de formulaires.
 
 ## Comment s'écrit une fiche
 
@@ -93,7 +96,8 @@ masquer, et la retirer suffit à la remontrer.
 | Chiffrement | XChaCha20-Poly1305 (AEAD), nonce de 24 octets tiré à chaque sauvegarde |
 | Bibliothèque | libsodium, via `package:sodium` (FFI) |
 | Portée du chiffrement | Le coffre entier: **les noms de fiches sont chiffrés eux aussi** |
-| Pièces jointes | Un fichier chiffré par pièce (`blobs/<id>.blob`), nonce propre, identifiant aléatoire sans rapport avec le nom |
+| Synchronisation | Le fichier déjà chiffré l'est une seconde fois par une clef que le serveur n'a pas; HTTPS exigé, certificat vérifié |
+| Pièces jointes | Un fichier chiffré par pièce (`blobs/<id>.blob`), clef et nonce propres, identifiant aléatoire sans rapport avec le nom |
 | Intégrité | L'en-tête en clair sert de données associées: le modifier invalide le tag |
 | Écriture | Fichier temporaire, puis `rename` atomique, avec sauvegarde `.bak` — supprimée lors d'un changement de mot de passe, que l'ancien ouvrirait encore |
 | Écritures concurrentes | Sérialisées: une sauvegarde ne peut pas écraser la modification d'une autre |
@@ -143,7 +147,7 @@ lent que les suivants.
 - Linux: `$XDG_DATA_HOME/safe/`, par défaut `~/.local/share/safe/`
 - Android: dossier privé de l'application, inaccessible aux autres applications
 
-Un seul dossier, cinq choses dedans:
+Un seul dossier, six choses dedans:
 
 | Fichier | Contenu | Chiffré |
 |---|---|---|
@@ -151,6 +155,7 @@ Un seul dossier, cinq choses dedans:
 | `vault.safe.bak` | l'état précédant la dernière sauvegarde | oui |
 | `blobs/<id>.blob` | le contenu d'une pièce jointe | oui |
 | `blobs/orphelins/` | pièces jointes qu'aucune entrée ne référence plus | oui |
+| `sync.safe` | clef longue et dernier état synchronisé, si la synchronisation est active | oui |
 | `settings.json` | blocage des captures d'écran, délai de verrouillage | **non** — aucun secret |
 
 Le dossier est créé en `0700`: sous Linux, aucun autre compte de la machine n'y
@@ -175,7 +180,38 @@ plus protecteur; un `autoLockSeconds` intermédiaire est ramené au choix
 inférieur, et un `language` inconnu revient à `system`. Supprimer le fichier remet les défauts. Il ne contient aucun secret et
 ne dit rien du contenu du coffre.
 
-## Transférer un coffre entre appareils
+## Synchroniser
+
+Éteint par défaut. Réglages → **Synchronisation**:
+
+1. sur le premier appareil, « Activer avec une invitation »: l'adresse du
+   serveur et une invitation créée par qui l'héberge
+   ([server/README.md](server/README.md));
+2. l'application affiche une **clef longue**;
+3. sur chaque autre appareil, « Rejoindre avec une clef longue »: cette clef
+   **et** le mot de passe maître. Un appareil qui a déjà un coffre voit les deux
+   réunis, et prend le mot de passe du coffre synchronisé.
+
+Deux modifications contradictoires de la même fiche sont gardées toutes les
+deux, la seconde sous « nom (conflit date) ».
+
+**Ce que le serveur voit**: des adresses IP, des heures, des tailles approchées,
+le nombre de pièces jointes. **Ce qu'il peut faire**: refuser le service, perdre
+sa copie, ou présenter une ancienne version à un appareil neuf. Il ne peut ni
+lire, ni modifier, ni ordonner un effacement.
+
+La clef longue seule ne permet pas de lire le coffre, mais elle permet d'effacer
+ou de remplacer la copie du serveur: la garder comme un secret.
+
+Deux effacements:
+
+- **du serveur**: plus rien n'y reste, les appareils gardent leur coffre;
+- **partout**: le serveur, cet appareil, et chaque autre à son prochain
+  déverrouillage en ligne, dans les 90 jours. Un téléphone perdu et resté
+  **verrouillé** garde son coffre chiffré; les fichiers exportés et les
+  sauvegardes de l'hébergeur ne sont pas atteints.
+
+## Transférer un coffre entre appareils, sans serveur
 
 Réglages → **Exporter le coffre** produit le fichier chiffré tel quel. Il peut
 transiter par n'importe quel canal, y compris peu sûr: sans le mot de passe il
@@ -240,6 +276,7 @@ lib/
   storage/vault_transfer.dart Export et import vérifié
   storage/blob_store.dart    Pièces jointes chiffrées sur disque
   storage/app_settings.dart  Préférences en clair, bornées à la relecture
+  sync/                      Clef longue, couche extérieure, fusion, moteur
   state/vault_session.dart   Verrouillé / déverrouillé, auto-lock
   state/generator_session.dart  Longueur, jeu, historique en mémoire
   ui/                        Verrou, accueil à deux onglets, fiche, réglages
@@ -248,10 +285,12 @@ lib/
   ui/widgets/                Blocs, pilules, bouton, toast, tuto de syntaxe
   ui/safe_logo.dart          Logo vectoriel, dessiné au trait
   util/                      Générateur, presse-papier auto-effacé
+server/                      Le serveur de synchronisation
 tool/generate_icons.py       Génération des icônes Android et Linux
 docs/superpowers/
   specs/2026-08-14-safe-design.md          Conception et modèle de menace
   specs/2026-08-19-safe-refonte-design.md  Refonte de l'interface
+  specs/2026-12-19-safe-sync-design.md     Synchronisation chiffrée
   plans/2026-08-14-safe.md                 Plan d'implémentation
   plans/2026-08-19-safe-refonte.md         Plan de la refonte
 ```

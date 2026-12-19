@@ -8,6 +8,11 @@ section qui compte est **« Ce qui n'a pas été fait, et pourquoi »**, à la f
 
 ## Phase 0 — Cartographie
 
+> **Depuis cet audit (2026-12-19)**: l'application sait se synchroniser par un
+> serveur, si on l'active. La permission `INTERNET` est donc au manifeste
+> principal, et « pas de serveur, pas de compte » ne vaut plus que par défaut.
+> Le code de synchronisation n'a pas fait partie de cet audit.
+
 ### Ce que c'est
 
 Gestionnaire de mots de passe hors ligne, écrit en Flutter/Dart, ciblant Android
