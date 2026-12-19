@@ -37,6 +37,30 @@ domaine dans `deploy/Caddyfile`, le copier dans `/etc/caddy/Caddyfile`, puis
 
 Vérifier: `curl -i https://sync.example.org/` doit répondre `404`.
 
+### Sans nom de domaine, ou port 443 déjà pris
+
+Caddy 2.11 ou plus récent (dépôt officiel, pas celui d'Ubuntu) sait obtenir un
+certificat pour une adresse IP. Il dure six jours et se renouvelle par le port
+80, qui doit rester ouvert:
+
+```
+https://203.0.113.10:8444 {
+	tls {
+		issuer acme {
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+	}
+	request_body {
+		max_size 33MB
+	}
+	reverse_proxy 127.0.0.1:8787
+}
+```
+
+Dans l'application, l'adresse est alors `203.0.113.10:8444`. Elle fait partie de
+la clef longue: changer d'adresse impose d'effacer du serveur et de recommencer.
+
 ## Inviter
 
 ```bash
