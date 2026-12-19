@@ -184,13 +184,18 @@ class _NewEntryScreenState extends State<NewEntryScreen> {
       _error = null;
     });
     try {
-      await widget.session.save(
-        vault.upsert(
+      final text = _rawController.text;
+      await widget.session.mutate(
+        (vault) => vault.upsert(
           VaultEntry.now(
-            key: name,
+            // Le nom a pu être pris depuis la vérification, par une
+            // synchronisation: `upsert` écraserait alors l'autre fiche.
+            key: vault.find(name) == null
+                ? name
+                : vault.conflictKey(name, DateTime.now()),
             // Tel quel: ni `trim`, ni normalisation, ni réordonnancement. Les
             // espaces de bord sont du texte comme un autre.
-            value: _rawController.text,
+            value: text,
           ),
         ),
       );

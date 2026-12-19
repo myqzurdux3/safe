@@ -330,6 +330,25 @@ class Vault {
     ]);
   }
 
+  /// L'entrée portant [key], ou `null`.
+  VaultEntry? find(String key) {
+    final canonical = canonicalKey(key);
+    return entries.where((e) => canonicalKey(e.key) == canonical).firstOrNull;
+  }
+
+  /// Un nom libre pour la seconde version de [key], quand deux écritures
+  /// concurrentes se contredisent: « Gmail (conflit 2026-12-19) », puis
+  /// « … 2 » si ce nom est déjà pris.
+  String conflictKey(String key, DateTime date) {
+    final jour = date.toUtc().toIso8601String().substring(0, 10);
+    final base = '$key (conflit $jour';
+    var candidate = '$base)';
+    for (var n = 2; find(candidate) != null; n++) {
+      candidate = '$base $n)';
+    }
+    return candidate;
+  }
+
   /// Retire l'entrée portant [key]; sans effet si elle n'existe pas.
   Vault remove(String key) {
     final canonical = canonicalKey(key);

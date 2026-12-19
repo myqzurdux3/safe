@@ -124,7 +124,11 @@ class _EntryScreenState extends State<EntryScreen> {
   /// la route ne disparaisse; vider [_open] évite qu'un bloc rouvert plus tard
   /// le soit déjà.
   void _onSession() {
-    if (!mounted || widget.session.isUnlocked) {
+    if (!mounted) {
+      return;
+    }
+    if (widget.session.isUnlocked) {
+      _suivre();
       return;
     }
     _controller.clear();
@@ -137,8 +141,28 @@ class _EntryScreenState extends State<EntryScreen> {
     });
   }
 
+  /// Affiche le texte du coffre quand il a changé sous l'écran — une
+  /// synchronisation — et que rien n'est en cours de saisie. Une saisie en
+  /// cours, elle, n'est jamais touchée: l'enregistrement gardera les deux.
+  void _suivre() {
+    final current = widget.session.vault?.find(_key);
+    if (_busy || _dirty || current == null || current.value == _saved) {
+      return;
+    }
+    _saved = current.value;
+    _suit = true;
+    _controller.text = current.value;
+    _suit = false;
+  }
+
+  /// Vrai le temps de recopier un texte venu du coffre: ce n'est pas une
+  /// frappe, et cela ne doit pas repousser le verrouillage.
+  bool _suit = false;
+
   void _onText() {
-    widget.session.touch();
+    if (!_suit) {
+      widget.session.touch();
+    }
     // Sans condition: compter les groupes ne suffit pas. À nombre constant, un
     // texte réordonné ou renommé laisse les index en place, et ils désignent
     // alors d'autres blocs — l'écran révélait le contenu d'un bloc que
@@ -208,21 +232,48 @@ class _EntryScreenState extends State<EntryScreen> {
     }
     setState(() => _busy = true);
     final text = _controller.text;
-    // Les pièces jointes sont relues dans le coffre courant, pas dans l'entrée
-    // reçue à l'ouverture: celles ajoutées depuis cet écran n'y figurent pas,
-    // et reconstruire l'entrée sans elles les perdrait.
-    final current = vault.entries
-        .where((entry) => entry.key == _key)
-        .firstOrNull;
-    var updated = vault;
-    // Un nom canoniquement différent est une autre entrée: l'ancienne doit
-    // partir, sans quoi le renommage laisserait un doublon derrière lui.
-    if (canonicalKey(name) != canonicalKey(_key)) {
-      updated = updated.remove(_key);
-    }
+    final key = _key;
+    final saved = _saved;
     try {
-      await widget.session.save(
-        updated.upsert(
+      await widget.session.mutate((vault) {
+        // Tout est relu ici, au moment d'écrire: une synchronisation a pu
+        // modifier le coffre depuis l'affichage, et les pièces jointes
+        // ajoutées depuis cet écran ne sont pas dans l'entrée reçue.
+        final now = DateTime.now().toUtc();
+        final current = vault.find(key);
+        // Un nom canoniquement différent est une autre entrée: l'ancienne doit
+        // partir, sans quoi le renommage laisserait un doublon derrière lui.
+        var updated = canonicalKey(name) == canonicalKey(key)
+            ? vault
+            : vault.remove(key);
+        VaultEntry copie(VaultEntry autre) => VaultEntry(
+          key: updated.conflictKey(autre.key, now),
+          value: autre.value,
+          created: autre.created,
+          updated: autre.updated,
+          // Les pièces jointes restent sur la fiche d'origine: deux entrées
+          // partageant un blob le perdraient à la première suppression.
+        );
+        // Le texte a changé ailleurs pendant la saisie: les deux versions sont
+        // gardées, aucune n'est écrasée en silence.
+        if (current != null &&
+            current.value != saved &&
+            current.value != text) {
+          updated = updated.upsert(copie(current));
+        }
+        // Le nouveau nom a pu être pris ailleurs depuis la vérification.
+        final occupant = updated.find(name);
+        if (occupant != null && canonicalKey(name) != canonicalKey(key)) {
+          final deplacee = VaultEntry(
+            key: updated.conflictKey(occupant.key, now),
+            value: occupant.value,
+            created: occupant.created,
+            updated: occupant.updated,
+            attachments: occupant.attachments,
+          );
+          updated = updated.remove(occupant.key).upsert(deplacee);
+        }
+        return updated.upsert(
           VaultEntry(
             key: name,
             // Tel quel: ni `trim`, ni normalisation, ni réordonnancement. Les
@@ -230,11 +281,11 @@ class _EntryScreenState extends State<EntryScreen> {
             value: text,
             // Un renommage n'est pas une naissance.
             created: current?.created ?? widget.entry.created,
-            updated: DateTime.now().toUtc(),
+            updated: now,
             attachments: current?.attachments ?? widget.entry.attachments,
           ),
-        ),
-      );
+        );
+      });
     } catch (_) {
       if (mounted) {
         setState(() => _busy = false);

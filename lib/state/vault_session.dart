@@ -294,13 +294,23 @@ class VaultSession extends ChangeNotifier {
   /// [change] n'est appelée qu'au moment d'écrire: elle voit donc l'état réel,
   /// pas une photo prise avant l'attente. Lève si le coffre a été verrouillé
   /// entre-temps — on ne modifie pas un coffre fermé.
-  Future<void> _mutate(Vault Function(Vault current) change) => _serialized(() {
+  ///
+  /// [background] pour ce qui n'est pas un geste de l'utilisateur: le délai de
+  /// verrouillage n'est alors pas repoussé. Si [change] rend le coffre reçu,
+  /// rien n'est écrit.
+  Future<void> mutate(
+    Vault Function(Vault current) change, {
+    bool background = false,
+  }) => _serialized(() async {
     final current = _vault;
     if (current == null) {
       throw StateError('Le coffre est verrouillé');
     }
     final next = change(current);
-    return _commit(next, _seal(next), _generation);
+    if (identical(next, current)) {
+      return;
+    }
+    await _commit(next, _seal(next), _generation, background: background);
   });
 
   /// Chiffre [vault] avec la clé de session. Lève si le coffre est verrouillé.
@@ -316,13 +326,20 @@ class VaultSession extends ChangeNotifier {
 
   /// Écrit les octets déjà chiffrés, puis adopte [vault] — sauf si la session
   /// a été verrouillée depuis [generation].
-  Future<void> _commit(Vault vault, Uint8List sealed, int generation) async {
+  Future<void> _commit(
+    Vault vault,
+    Uint8List sealed,
+    int generation, {
+    bool background = false,
+  }) async {
     await _storage.write(sealed);
     if (generation != _generation) {
       return;
     }
     _vault = vault;
-    _restartAutoLock();
+    if (!background) {
+      _restartAutoLock();
+    }
     notifyListeners();
   }
 
@@ -426,7 +443,7 @@ class VaultSession extends ChangeNotifier {
       }
     }
     final usable = await _withContentKeys(restored, key);
-    await _mutate((_) => usable);
+    await mutate((_) => usable);
   }
 
   /// Attache un fichier à l'entrée [entryKey].
@@ -476,7 +493,7 @@ class VaultSession extends ChangeNotifier {
       bytes.fillRange(0, bytes.length, 0);
     }
     await _blobs.put(attachment.id, sealedBytes);
-    await _mutate((current) {
+    await mutate((current) {
       // Relu ici et pas plus haut: écrire une pièce jointe prend du temps, et
       // l'utilisateur a pu enregistrer autre chose entre-temps.
       final entry = current.entries
@@ -525,7 +542,7 @@ class VaultSession extends ChangeNotifier {
   }) async {
     // La référence d'abord, le blob ensuite: si l'effacement échoue, il ne
     // reste qu'un orphelin, nettoyé au prochain déverrouillage.
-    await _mutate((current) {
+    await mutate((current) {
       final entry = current.entries
           .where((e) => _sameKey(e.key, entryKey))
           .firstOrNull;
@@ -551,7 +568,7 @@ class VaultSession extends ChangeNotifier {
   /// Supprime une entrée et toutes ses pièces jointes.
   Future<void> deleteEntry(String entryKey) async {
     var detached = const <VaultAttachment>[];
-    await _mutate((current) {
+    await mutate((current) {
       detached =
           current.entries
               .where((e) => _sameKey(e.key, entryKey))
