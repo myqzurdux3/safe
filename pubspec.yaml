@@ -35,6 +35,10 @@ dev_dependencies:
   share_plus_platform_interface: ^7.2.0
   plugin_platform_interface: ^2.1.8
 
+  # Le vrai serveur, dans les tests de synchronisation. Jamais embarqué.
+  safe_server:
+    path: server
+
 flutter:
   uses-material-design: true
 

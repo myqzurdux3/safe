@@ -51,6 +51,9 @@ class MemoryVaultStore implements VaultStore {
     _previous = keepPrevious ? _bytes : null;
     _bytes = bytes;
   }
+
+  @override
+  Future<void> erase() async => _previous = _bytes = null;
 }
 
 /// Coffre en mémoire dont l'écriture peut être suspendue.
@@ -86,6 +89,9 @@ class GatedVaultStore implements VaultStore {
     }
     return inner.write(bytes, keepPrevious: keepPrevious);
   }
+
+  @override
+  Future<void> erase() => inner.erase();
 }
 
 /// Pièces jointes en mémoire, même raison que [MemoryVaultStore].
@@ -129,6 +135,12 @@ class MemoryBlobStore implements BlobStore {
 
   @override
   Future<int> sweepTemporaries() async => 0;
+
+  @override
+  Future<void> eraseAll() async {
+    contents.clear();
+    quarantined.clear();
+  }
 
   @override
   Future<Set<String>> ids() async => contents.keys.toSet();

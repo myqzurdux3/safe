@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../crypto/vault_crypto.dart';
+import '../state/vault_session.dart';
 import 'vault_store.dart';
 
 /// Export et import du coffre chiffré.
@@ -9,9 +10,17 @@ import 'vault_store.dart';
 /// donc il peut voyager par n'importe quel canal. C'est le seul chemin de
 /// synchronisation entre Linux et Android, assumé manuel.
 class VaultTransfer {
-  VaultTransfer({required VaultCrypto crypto, required VaultStore storage})
-    : _crypto = crypto,
-      _storage = storage;
+  VaultTransfer({
+    required VaultCrypto crypto,
+    required VaultStore storage,
+    VaultSession? session,
+  }) : _crypto = crypto,
+       _storage = storage,
+       _session = session;
+
+  /// Présente, c'est elle qui remplace le fichier: derrière les écritures en
+  /// cours, et en coupant la synchronisation.
+  final VaultSession? _session;
 
   final VaultCrypto _crypto;
   final VaultStore _storage;
@@ -27,6 +36,11 @@ class VaultTransfer {
   /// [WrongPasswordException] si [password] ne l'ouvre pas.
   Future<void> importBytes(Uint8List bytes, String password) async {
     _crypto.open(bytes, password);
-    await _storage.write(bytes);
+    final session = _session;
+    if (session == null) {
+      await _storage.write(bytes);
+    } else {
+      await session.replaceVault(bytes);
+    }
   }
 }

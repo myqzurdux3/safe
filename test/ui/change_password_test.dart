@@ -28,6 +28,9 @@ class _FailingStore implements VaultStore {
   Future<Uint8List?> readPrevious() => inner.readPrevious();
 
   @override
+  Future<void> erase() => inner.erase();
+
+  @override
   Future<void> write(Uint8List bytes, {bool keepPrevious = true}) {
     if (enPanne) {
       throw const FileSystemException('disque plein');

@@ -112,4 +112,17 @@ class VaultFile implements VaultStore {
       rethrow;
     }
   }
+
+  @override
+  Future<void> erase() async {
+    if (!await directory.exists()) {
+      return;
+    }
+    await for (final entity in directory.list()) {
+      if (entity is File &&
+          entity.uri.pathSegments.last.startsWith('vault.safe')) {
+        await entity.delete();
+      }
+    }
+  }
 }

@@ -26,4 +26,7 @@ abstract interface class VaultStore {
   /// après un changement de mot de passe, une copie que l'ancien mot de passe
   /// ouvre encore annulerait le changement.
   Future<void> write(Uint8List bytes, {bool keepPrevious = true});
+
+  /// Efface le coffre, sa copie et tout temporaire.
+  Future<void> erase();
 }

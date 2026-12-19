@@ -190,6 +190,19 @@ class SettingsFile implements SettingsStore {
     }
   }
 
+  /// Efface les réglages et leurs temporaires.
+  Future<void> erase() async {
+    if (!await directory.exists()) {
+      return;
+    }
+    await for (final entity in directory.list()) {
+      if (entity is File &&
+          entity.uri.pathSegments.last.startsWith('settings.json')) {
+        await entity.delete();
+      }
+    }
+  }
+
   /// Écrit par un temporaire puis un `rename`.
   ///
   /// `writeAsString` tronque avant d'écrire: une coupure laissait un JSON

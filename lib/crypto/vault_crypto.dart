@@ -439,6 +439,69 @@ class VaultCrypto {
     }
   }
 
+  static const String wipeMagic = 'SAFEWIP1';
+
+  /// Scelle un ordre d'effacement pour [vaultId].
+  ///
+  /// L'en-tête de coffre y figure pour qu'un appareil resté à l'ancien mot de
+  /// passe puisse dériver la bonne clef, et vérifier l'ordre avant d'obéir.
+  Uint8List sealWipe(
+    Uint8List vaultId,
+    SecureKey key,
+    Uint8List salt,
+    KdfParams params,
+  ) {
+    final header = VaultHeader(
+      version: VaultHeader.formatVersion,
+      params: params,
+      salt: salt,
+      nonce: _sodium.randombytes.buf(_aead.nonceBytes),
+    );
+    final clear = Uint8List.fromList([
+      ...utf8.encode(wipeMagic),
+      ...header.toBytes(),
+    ]);
+    return Uint8List.fromList([
+      ...clear,
+      ..._aead.encrypt(
+        message: vaultId,
+        nonce: header.nonce,
+        key: key,
+        additionalData: clear,
+      ),
+    ]);
+  }
+
+  /// L'en-tête d'un ordre d'effacement, pour en lire le sel.
+  static VaultHeader wipeHeader(Uint8List bytes) =>
+      VaultHeader.parse(Uint8List.sublistView(bytes, wipeMagic.length));
+
+  /// Lève [WrongPasswordException] si l'ordre n'est pas authentique.
+  void checkWipe(Uint8List bytes, Uint8List vaultId, SecureKey key) {
+    final end = wipeMagic.length + VaultHeader.length;
+    final Uint8List named;
+    try {
+      named = _aead.decrypt(
+        cipherText: Uint8List.sublistView(bytes, end),
+        nonce: wipeHeader(bytes).nonce,
+        key: key,
+        additionalData: Uint8List.sublistView(bytes, 0, end),
+      );
+    } on SodiumException {
+      throw const WrongPasswordException();
+    }
+    if (named.length != vaultId.length) {
+      throw const WrongPasswordException();
+    }
+    for (var i = 0; i < named.length; i++) {
+      if (named[i] != vaultId[i]) {
+        throw const WrongPasswordException();
+      }
+    }
+  }
+
+  SodiumSumo get sodium => _sodium;
+
   static bool hasMagic(Uint8List bytes, String magic) =>
       bytes.length >= magic.length &&
       utf8.decode(bytes.sublist(0, magic.length), allowMalformed: true) ==

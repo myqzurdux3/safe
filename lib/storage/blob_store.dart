@@ -50,6 +50,9 @@ abstract interface class BlobStore {
   /// nombre. Eux sont du déchet certain: incomplets et référencés par personne.
   Future<int> sweepTemporaries();
 
+  /// Efface toutes les pièces jointes, celles mises de côté comprises.
+  Future<void> eraseAll();
+
   /// Identifiants présents; sert au nettoyage des orphelins.
   Future<Set<String>> ids();
 }
@@ -118,6 +121,13 @@ class BlobFileStore implements BlobStore {
       }
     }
     return efface;
+  }
+
+  @override
+  Future<void> eraseAll() async {
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
   }
 
   @override
