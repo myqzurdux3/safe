@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../l10n/app_localizations.dart';
 import '../crypto/vault_crypto.dart';
 import '../state/vault_session.dart';
+import '../sync/sync_engine.dart';
 import 'safe_logo.dart';
+import 'sync_screen.dart';
 import 'theme/safe_theme.dart';
 import 'widgets/primary_button.dart';
 
@@ -18,11 +20,15 @@ class UnlockScreen extends StatefulWidget {
   const UnlockScreen({
     required this.session,
     required this.isCreation,
+    this.sync,
     super.key,
   });
 
   final VaultSession session;
   final bool isCreation;
+
+  /// Permet, sur un appareil sans coffre, de recevoir celui d'un autre.
+  final SyncEngine? sync;
 
   @override
   State<UnlockScreen> createState() => _UnlockScreenState();
@@ -274,6 +280,20 @@ class _UnlockScreenState extends State<UnlockScreen> {
                           // invalide.
                           busy: _busy,
                         ),
+                        if (widget.isCreation && widget.sync != null) ...[
+                          const SizedBox(height: 10),
+                          SafeSecondaryButton(
+                            key: const Key('join-sync'),
+                            label: t.syncJoinExisting,
+                            onPressed: _busy
+                                ? null
+                                : () => showJoinDialog(
+                                    context,
+                                    widget.sync!,
+                                    merging: false,
+                                  ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

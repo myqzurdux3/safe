@@ -7,6 +7,7 @@ import '../state/generator_session.dart';
 import '../state/vault_session.dart';
 import '../storage/app_settings.dart';
 import '../storage/vault_transfer.dart';
+import '../sync/sync_engine.dart';
 import '../util/clipboard.dart';
 import 'entry_screen.dart';
 import 'generator_tab.dart';
@@ -34,11 +35,15 @@ class HomeScreen extends StatefulWidget {
     this.clipboard,
     this.transfer,
     this.settings,
+    this.sync,
     this.language,
     super.key,
   });
 
   final VaultSession session;
+
+  /// Synchronisation, transmise aux réglages.
+  final SyncEngine? sync;
 
   /// Langue choisie, transmise aux réglages — le seul écran qui l'écrit.
   final ValueNotifier<AppLanguage>? language;
@@ -144,6 +149,8 @@ class _HomeScreenState extends State<HomeScreen> {
           transfer: widget.transfer,
           settings: widget.settings,
           language: widget.language,
+          sync: widget.sync,
+          clipboard: widget.clipboard,
         ),
       ),
     );

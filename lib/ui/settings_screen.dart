@@ -10,64 +10,15 @@ import '../crypto/vault_crypto.dart';
 import '../state/vault_session.dart';
 import '../storage/app_settings.dart';
 import '../storage/vault_transfer.dart';
+import '../sync/sync_engine.dart';
+import '../util/clipboard.dart';
 import '../util/file_saver.dart';
 import '../util/screen_security.dart';
+import 'sync_screen.dart';
 import 'theme/safe_theme.dart';
 import 'unlock_screen.dart';
 import 'widgets/primary_button.dart';
-
-/// Le paragraphe de glose de la refonte.
-///
-/// La même linéale de 13,5 px sur 1,6 que l'écran de déverrouillage, qui est
-/// le seul autre endroit où l'application explique quelque chose en plusieurs
-/// phrases. [SafeText] ne lui donne pas de nom; le reprendre au caractère près
-/// vaut mieux qu'inventer une taille de plus.
-const TextStyle _paragraph = TextStyle(
-  fontFamily: safeSans,
-  fontWeight: FontWeight.w400,
-  fontSize: 13.5,
-  height: 1.6,
-);
-
-/// La forme commune aux trois boîtes de cet écran.
-///
-/// Elles gardent leurs mots, leurs clefs et leur ordre — annuler à gauche,
-/// valider à droite; seuls la carte du handoff, ses polices et ses deux
-/// pilules remplacent l'habillage Material par défaut.
-AlertDialog _safeDialog(
-  BuildContext context, {
-  required String title,
-  required Widget content,
-  required Widget cancel,
-  required Widget confirm,
-}) {
-  final tokens = SafeTokens.of(context);
-  return AlertDialog(
-    backgroundColor: tokens.cardSurface,
-    // Sans quoi Material repose un voile de teinte sur la carte blanche.
-    surfaceTintColor: tokens.cardSurface,
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(SafeMetrics.cardRadius),
-    ),
-    titleTextStyle: SafeText.wordmark.copyWith(color: tokens.ink),
-    contentTextStyle: _paragraph.copyWith(color: tokens.secondaryText),
-    title: Text(title),
-    content: content,
-    actionsPadding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
-    actions: [
-      // Les deux pilules côte à côte, à parts égales: `actions` est une
-      // `OverflowBar`, qui ne sait pas partager sa largeur — la rangée le
-      // fait à sa place, et les libellés sont courts.
-      Row(
-        children: [
-          Expanded(child: cancel),
-          const SizedBox(width: 10),
-          Expanded(child: confirm),
-        ],
-      ),
-    ],
-  );
-}
+import 'widgets/safe_dialog.dart';
 
 /// Les deux façons de sortir le coffre de l'appareil.
 enum _Export { enregistrer, partager }
@@ -81,10 +32,17 @@ class SettingsScreen extends StatefulWidget {
     this.screen = const ScreenSecurity(),
     this.saver = const FileSaver(),
     this.language,
+    this.sync,
+    this.clipboard,
     super.key,
   });
 
   final VaultSession session;
+
+  /// Absent quand la synchronisation n'est pas disponible: la ligne n'est
+  /// alors pas montrée.
+  final SyncEngine? sync;
+  final SecureClipboard? clipboard;
 
   /// Préférences persistées, relues à l'ouverture de l'écran. Absent dans les
   /// tests d'interface qui ne touchent pas à ce réglage: la bascule fonctionne
@@ -233,7 +191,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final currentCount = widget.session.vault?.entries.length ?? 0;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => _safeDialog(
+      builder: (context) => safeDialog(
         context,
         title: t.settingsRestoreTitle,
         content: Text(t.settingsRestoreBody(backupCount, currentCount)),
@@ -387,12 +345,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     setState(() => _busy = true);
     try {
+      final wasSynced = widget.sync?.isConnected ?? false;
       await transfer.importBytes(bytes, password);
       // Le coffre importé a son propre mot de passe: on verrouille pour forcer
       // un déverrouillage avec celui-là, plutôt que de garder une clé qui
       // n'ouvre plus rien.
       widget.session.lock();
-      _tell(t.settingsImported);
+      _tell(wasSynced ? t.settingsImportedSyncOff : t.settingsImported);
       if (mounted && Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
@@ -678,6 +637,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   : t.settingsBlockScreenshotsOff,
             ),
           ),
+          if (widget.sync case final sync?) ...[
+            _filet(tokens),
+            ListenableBuilder(
+              listenable: sync,
+              builder: (context, _) => ListTile(
+                key: const Key('sync'),
+                leading: const Icon(Icons.sync, size: 18),
+                title: Text(t.syncTitle),
+                subtitle: Text(syncStatusLabel(t, sync)),
+                enabled: !_busy,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SyncScreen(
+                      session: widget.session,
+                      sync: sync,
+                      clipboard: widget.clipboard,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
           _filet(tokens),
           ListTile(
             key: const Key('restore-backup'),
@@ -722,7 +703,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       // à 4,37:1, sous le seuil AA. C'est la seule phrase de l'application qui
       // dit que le mot de passe maître ne se récupère pas — elle ne peut pas
       // être le texte le plus pâle de la page.
-      style: _paragraph.copyWith(color: tokens.ink),
+      style: safeParagraph.copyWith(color: tokens.ink),
     ),
   );
 }
@@ -765,20 +746,20 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   @override
   Widget build(BuildContext context) {
     final tokens = SafeTokens.of(context);
-    return _safeDialog(
+    return safeDialog(
       context,
       title: t.settingsNewPasswordTitle,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          _champ(
+          safeField(
             tokens,
             key: const Key('new-password'),
             controller: _password,
             label: t.settingsNewPasswordHint,
             autofocus: true,
           ),
-          _champ(
+          safeField(
             tokens,
             key: const Key('new-confirm'),
             controller: _confirm,
@@ -811,44 +792,6 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
   }
 }
 
-/// Le champ masqué des deux boîtes, dessiné comme celui du déverrouillage.
-///
-/// Chasse fixe et lettres espacées: c'est un mot de passe qu'on relit
-/// caractère par caractère, et le filet remplace la boîte de Material — le
-/// handoff ne dessine pas de boîte.
-Widget _champ(
-  SafeTokens tokens, {
-  required Key key,
-  required TextEditingController controller,
-  required String label,
-  bool autofocus = false,
-}) => TextField(
-  key: key,
-  controller: controller,
-  obscureText: true,
-  autofocus: autofocus,
-  style: TextStyle(
-    fontFamily: safeMono,
-    fontWeight: FontWeight.w500,
-    fontSize: 16,
-    letterSpacing: 2.56,
-    color: tokens.ink,
-  ),
-  cursorColor: tokens.accent,
-  cursorWidth: 2,
-  decoration: InputDecoration(
-    labelText: label,
-    labelStyle: _paragraph.copyWith(color: tokens.hintText),
-    floatingLabelStyle: SafeText.meta.copyWith(color: tokens.tertiaryText),
-    enabledBorder: UnderlineInputBorder(
-      borderSide: BorderSide(color: tokens.controlBorder, width: 1.5),
-    ),
-    focusedBorder: UnderlineInputBorder(
-      borderSide: BorderSide(color: tokens.ink, width: 1.5),
-    ),
-  ),
-);
-
 class _ImportPasswordDialog extends StatefulWidget {
   const _ImportPasswordDialog();
 
@@ -868,10 +811,10 @@ class _ImportPasswordDialogState extends State<_ImportPasswordDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => _safeDialog(
+  Widget build(BuildContext context) => safeDialog(
     context,
     title: t.settingsImportPasswordTitle,
-    content: _champ(
+    content: safeField(
       SafeTokens.of(context),
       key: const Key('import-password'),
       controller: _password,

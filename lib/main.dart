@@ -9,8 +9,11 @@ import 'state/vault_session.dart';
 import 'storage/app_settings.dart';
 import 'storage/blob_store.dart';
 import 'storage/private_directory.dart';
+import 'storage/shared_copies.dart';
 import 'storage/vault_file.dart';
 import 'storage/vault_transfer.dart';
+import 'sync/sync_engine.dart';
+import 'sync/sync_store.dart';
 import 'ui/home_screen.dart';
 import 'ui/theme/safe_theme.dart';
 import 'ui/unlock_screen.dart';
@@ -41,16 +44,30 @@ Future<void> main() async {
     await const ScreenSecurity().setBlocked(false);
   }
 
+  final session = VaultSession(
+    crypto: crypto,
+    storage: storage,
+    blobs: blobs,
+    clipboard: clipboard,
+    autoLockDelay: loaded.autoLockDelay,
+    sync: SyncFile(directory),
+    onErase: () async {
+      await settings.erase();
+      await eraseSharedCopies();
+    },
+  );
+
   runApp(
     SafeApp(
-      session: VaultSession(
+      session: session,
+      // Construit même si rien n'est activé: il n'ouvre aucune connexion tant
+      // que l'utilisateur n'a pas connecté cet appareil.
+      sync: SyncEngine(session: session, crypto: crypto),
+      transfer: VaultTransfer(
         crypto: crypto,
         storage: storage,
-        blobs: blobs,
-        clipboard: clipboard,
-        autoLockDelay: loaded.autoLockDelay,
+        session: session,
       ),
-      transfer: VaultTransfer(crypto: crypto, storage: storage),
       clipboard: clipboard,
       settings: settings,
       // Initialisée depuis le disque: l'application ne doit pas s'afficher une
@@ -66,6 +83,7 @@ class SafeApp extends StatelessWidget {
     required this.transfer,
     required this.clipboard,
     this.settings,
+    this.sync,
     ValueNotifier<AppLanguage>? language,
     super.key,
   }) : language = language ?? ValueNotifier(AppLanguage.system);
@@ -74,6 +92,9 @@ class SafeApp extends StatelessWidget {
   final VaultTransfer transfer;
   final SecureClipboard clipboard;
   final SettingsStore? settings;
+
+  /// Absent dans les tests qui ne s'occupent pas de synchronisation.
+  final SyncEngine? sync;
 
   /// La langue choisie, qui peut changer sans quitter l'application: l'écran
   /// de réglages écrit ici, et tout se redessine.
@@ -123,6 +144,7 @@ class SafeApp extends StatelessWidget {
       transfer: transfer,
       clipboard: clipboard,
       settings: settings,
+      sync: sync,
       language: language,
     ),
   );
@@ -139,6 +161,7 @@ class VaultGate extends StatefulWidget {
     required this.transfer,
     required this.clipboard,
     this.settings,
+    this.sync,
     this.language,
     super.key,
   });
@@ -147,6 +170,7 @@ class VaultGate extends StatefulWidget {
   final VaultTransfer transfer;
   final SecureClipboard clipboard;
   final SettingsStore? settings;
+  final SyncEngine? sync;
 
   /// Transmise jusqu'aux réglages, qui sont le seul écran à l'écrire.
   final ValueNotifier<AppLanguage>? language;
@@ -177,6 +201,9 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.session.handleLifecycle(state);
+    if (state == AppLifecycleState.resumed) {
+      widget.sync?.resumed();
+    }
   }
 
   void _onSessionChanged() {
@@ -228,6 +255,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
           clipboard: widget.clipboard,
           transfer: widget.transfer,
           settings: widget.settings,
+          sync: widget.sync,
           language: widget.language,
         )
       : FutureBuilder<bool>(
@@ -241,6 +269,7 @@ class _VaultGateState extends State<VaultGate> with WidgetsBindingObserver {
             return UnlockScreen(
               session: widget.session,
               isCreation: !snapshot.data!,
+              sync: widget.sync,
             );
           },
         );

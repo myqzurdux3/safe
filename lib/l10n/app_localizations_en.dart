@@ -533,4 +533,201 @@ class LEn extends L {
   @override
   String get settingsImportFailed =>
       'Couldn\'t import: the vault could not be replaced';
+
+  @override
+  String get syncTitle => 'Sync';
+
+  @override
+  String get syncOff => 'Off: nothing leaves this device';
+
+  @override
+  String get syncSyncing => 'Syncing…';
+
+  @override
+  String get syncUpToDate => 'Up to date';
+
+  @override
+  String get syncOffline =>
+      'Server unreachable; the local vault works normally';
+
+  @override
+  String get syncNeedsPassword =>
+      'The master password was changed on another device';
+
+  @override
+  String get syncDisconnected =>
+      'The server no longer knows this vault. Nothing is erased here';
+
+  @override
+  String get syncRejected =>
+      'Content refused: the server is offering an altered or outdated version';
+
+  @override
+  String get syncFull => 'No space left on the server';
+
+  @override
+  String get syncFailed => 'Sync failed';
+
+  @override
+  String get syncIntro =>
+      'Keeps the same vault on several devices, through a server you host or were invited to.\n\nEverything is encrypted before it leaves. The server only sees IP addresses, times, approximate sizes and the number of attachments.';
+
+  @override
+  String get syncSetUp => 'Turn on with an invitation';
+
+  @override
+  String get syncJoin => 'Join with a long key';
+
+  @override
+  String get syncJoinExisting => 'I already have a synced vault';
+
+  @override
+  String get syncHost => 'Server address';
+
+  @override
+  String get syncInvite => 'Invitation';
+
+  @override
+  String get syncActivate => 'Turn on';
+
+  @override
+  String get syncLongKey => 'Long key';
+
+  @override
+  String get syncMasterPassword => 'Master password';
+
+  @override
+  String get syncSetUpBody =>
+      'The vault and its attachments will be sent, encrypted, to this server.';
+
+  @override
+  String get syncJoinBody => 'The password asked for is the synced vault\'s.';
+
+  @override
+  String get syncJoinMergeBody =>
+      'This device\'s content and the synced vault will be combined. Two entries with the same name that differ are both kept.\n\nThe synced vault\'s master password will become this device\'s. To keep a copy of the current state, export the vault first.';
+
+  @override
+  String get syncJoinConfirm => 'Join';
+
+  @override
+  String get syncNow => 'Sync now';
+
+  @override
+  String syncLast(String time) {
+    return 'Last synced at $time';
+  }
+
+  @override
+  String get syncShowKey => 'Show the long key';
+
+  @override
+  String get syncShowKeySubtitle => 'To connect another device';
+
+  @override
+  String get syncKeyBody =>
+      'Paste it on the other device, together with the master password. Without that password this key cannot read the vault, but it can erase the server\'s copy.';
+
+  @override
+  String get syncKeyCopy => 'Copy';
+
+  @override
+  String get syncEnterPassword => 'Enter the new password';
+
+  @override
+  String get syncEnterPasswordBody =>
+      'The password chosen on the other device will become this device\'s too.';
+
+  @override
+  String get syncValidate => 'Confirm';
+
+  @override
+  String get syncDisconnect => 'Disconnect this device';
+
+  @override
+  String get syncDisconnectSubtitle => 'The vault stays here and on the server';
+
+  @override
+  String get syncDisconnectBody =>
+      'This device will forget the long key. Unless it is written down or held by another device, the server\'s copy can no longer be reached.';
+
+  @override
+  String get syncEraseServer => 'Erase from the server';
+
+  @override
+  String get syncEraseServerSubtitle => 'Vaults stay on the devices';
+
+  @override
+  String get syncEraseServerBody =>
+      'The vault, its attachments and the account are erased from the server. No device loses its vault.\n\nBackups made by the hosting provider are out of reach; they stay unreadable without the long key and the password.';
+
+  @override
+  String get syncServerErased => 'Erased from the server';
+
+  @override
+  String get syncEraseAll => 'Erase everywhere';
+
+  @override
+  String get syncEraseAllSubtitle =>
+      'The server, this device and all the others';
+
+  @override
+  String get syncEraseAllBody =>
+      'Permanent. The vault is destroyed on the server, on this device, and on every other device the next time it is unlocked and online, within 90 days.\n\nA lost phone that stays locked keeps its encrypted vault. Exported files are not reached.';
+
+  @override
+  String get syncEraseWord => 'ERASE';
+
+  @override
+  String syncEraseWordHint(String word) {
+    return 'Type $word';
+  }
+
+  @override
+  String syncEraseWordWrong(String word) {
+    return 'Type $word to confirm';
+  }
+
+  @override
+  String get syncErase => 'Erase';
+
+  @override
+  String get syncEraseOnlyHereBody =>
+      'The server no longer knows this vault, so the other devices cannot receive the order. Erase only this one?';
+
+  @override
+  String get syncEraseOnlyHere => 'Erase here';
+
+  @override
+  String get syncErrorPassword => 'Wrong password';
+
+  @override
+  String get syncErrorKey => 'Long key mistyped or incomplete';
+
+  @override
+  String get syncErrorHost => 'Invalid address. Example: sync.example.com';
+
+  @override
+  String get syncErrorInvite =>
+      'Invitation refused: wrong, expired or already used';
+
+  @override
+  String get syncErrorNotFound => 'The server does not know this vault';
+
+  @override
+  String get syncErrorErased => 'This vault was erased everywhere';
+
+  @override
+  String get syncErrorThrottled =>
+      'Too many attempts. Try again in ten minutes';
+
+  @override
+  String get syncErrorOffline => 'Server unreachable: nothing was changed';
+
+  @override
+  String get syncErrorFailed => 'Failed: nothing was confirmed';
+
+  @override
+  String get settingsImportedSyncOff =>
+      'Vault imported, sync turned off on this device. Unlock it with the imported vault\'s password';
 }

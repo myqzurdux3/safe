@@ -538,4 +538,200 @@ class LFr extends L {
   @override
   String get settingsImportFailed =>
       'Import impossible: le coffre n\'a pas pu être remplacé';
+
+  @override
+  String get syncTitle => 'Synchronisation';
+
+  @override
+  String get syncOff => 'Éteinte: rien ne quitte cet appareil';
+
+  @override
+  String get syncSyncing => 'Synchronisation en cours…';
+
+  @override
+  String get syncUpToDate => 'À jour';
+
+  @override
+  String get syncOffline =>
+      'Serveur injoignable; le coffre local marche normalement';
+
+  @override
+  String get syncNeedsPassword =>
+      'Le mot de passe maître a changé sur un autre appareil';
+
+  @override
+  String get syncDisconnected =>
+      'Le serveur ne connaît plus ce coffre. Rien n\'est effacé ici';
+
+  @override
+  String get syncRejected =>
+      'Contenu refusé: le serveur présente une version altérée ou périmée';
+
+  @override
+  String get syncFull => 'Plus de place sur le serveur';
+
+  @override
+  String get syncFailed => 'La synchronisation a échoué';
+
+  @override
+  String get syncIntro =>
+      'Garde le même coffre sur plusieurs appareils, par un serveur que tu héberges ou auquel on t\'a invité.\n\nTout est chiffré avant de partir. Le serveur voit seulement des adresses IP, des heures, des tailles approchées et le nombre de pièces jointes.';
+
+  @override
+  String get syncSetUp => 'Activer avec une invitation';
+
+  @override
+  String get syncJoin => 'Rejoindre avec une clef longue';
+
+  @override
+  String get syncJoinExisting => 'J\'ai déjà un coffre synchronisé';
+
+  @override
+  String get syncHost => 'Adresse du serveur';
+
+  @override
+  String get syncInvite => 'Invitation';
+
+  @override
+  String get syncActivate => 'Activer';
+
+  @override
+  String get syncLongKey => 'Clef longue';
+
+  @override
+  String get syncMasterPassword => 'Mot de passe maître';
+
+  @override
+  String get syncSetUpBody =>
+      'Le coffre et ses pièces jointes seront envoyés, chiffrés, à ce serveur.';
+
+  @override
+  String get syncJoinBody =>
+      'Le mot de passe demandé est celui du coffre synchronisé.';
+
+  @override
+  String get syncJoinMergeBody =>
+      'Le contenu de cet appareil et celui du coffre synchronisé seront réunis. Deux fiches de même nom qui diffèrent sont gardées toutes les deux.\n\nLe mot de passe maître du coffre synchronisé deviendra celui de cet appareil. Pour garder une copie de l\'état actuel, exporte d\'abord le coffre.';
+
+  @override
+  String get syncJoinConfirm => 'Rejoindre';
+
+  @override
+  String get syncNow => 'Synchroniser maintenant';
+
+  @override
+  String syncLast(String time) {
+    return 'Dernière synchronisation à $time';
+  }
+
+  @override
+  String get syncShowKey => 'Afficher la clef longue';
+
+  @override
+  String get syncShowKeySubtitle => 'Pour connecter un autre appareil';
+
+  @override
+  String get syncKeyBody =>
+      'À coller sur l\'autre appareil, avec le mot de passe maître. Sans lui, cette clef ne permet pas de lire le coffre, mais elle permet d\'effacer la copie du serveur.';
+
+  @override
+  String get syncKeyCopy => 'Copier';
+
+  @override
+  String get syncEnterPassword => 'Entrer le nouveau mot de passe';
+
+  @override
+  String get syncEnterPasswordBody =>
+      'Le mot de passe choisi sur l\'autre appareil deviendra aussi celui de cet appareil.';
+
+  @override
+  String get syncValidate => 'Valider';
+
+  @override
+  String get syncDisconnect => 'Déconnecter cet appareil';
+
+  @override
+  String get syncDisconnectSubtitle => 'Le coffre reste ici et sur le serveur';
+
+  @override
+  String get syncDisconnectBody =>
+      'Cet appareil oubliera la clef longue. Sans elle, notée ailleurs ou gardée par un autre appareil, la copie du serveur ne pourra plus être rejointe.';
+
+  @override
+  String get syncEraseServer => 'Effacer du serveur';
+
+  @override
+  String get syncEraseServerSubtitle => 'Les coffres restent sur les appareils';
+
+  @override
+  String get syncEraseServerBody =>
+      'Le coffre, les pièces jointes et le compte sont effacés du serveur. Aucun appareil ne perd son coffre.\n\nLes sauvegardes que l\'hébergeur aurait faites sont hors d\'atteinte; elles restent illisibles sans la clef longue et le mot de passe.';
+
+  @override
+  String get syncServerErased => 'Effacé du serveur';
+
+  @override
+  String get syncEraseAll => 'Effacer partout';
+
+  @override
+  String get syncEraseAllSubtitle => 'Serveur, cet appareil et tous les autres';
+
+  @override
+  String get syncEraseAllBody =>
+      'Définitif. Le coffre est détruit sur le serveur, sur cet appareil, et sur chaque autre appareil la prochaine fois qu\'il sera déverrouillé et connecté, dans les 90 jours.\n\nUn téléphone perdu et resté verrouillé garde son coffre chiffré. Les fichiers exportés ne sont pas atteints.';
+
+  @override
+  String get syncEraseWord => 'EFFACER';
+
+  @override
+  String syncEraseWordHint(String word) {
+    return 'Taper $word';
+  }
+
+  @override
+  String syncEraseWordWrong(String word) {
+    return 'Taper $word pour confirmer';
+  }
+
+  @override
+  String get syncErase => 'Effacer';
+
+  @override
+  String get syncEraseOnlyHereBody =>
+      'Le serveur ne connaît plus ce coffre: les autres appareils ne peuvent pas recevoir l\'ordre. Effacer celui-ci seulement ?';
+
+  @override
+  String get syncEraseOnlyHere => 'Effacer ici';
+
+  @override
+  String get syncErrorPassword => 'Mot de passe incorrect';
+
+  @override
+  String get syncErrorKey => 'Clef longue mal recopiée ou incomplète';
+
+  @override
+  String get syncErrorHost => 'Adresse invalide. Exemple: sync.exemple.fr';
+
+  @override
+  String get syncErrorInvite =>
+      'Invitation refusée: fausse, périmée ou déjà utilisée';
+
+  @override
+  String get syncErrorNotFound => 'Le serveur ne connaît pas ce coffre';
+
+  @override
+  String get syncErrorErased => 'Ce coffre a été effacé partout';
+
+  @override
+  String get syncErrorThrottled => 'Trop d\'essais. Réessayer dans dix minutes';
+
+  @override
+  String get syncErrorOffline => 'Serveur injoignable: rien n\'a été changé';
+
+  @override
+  String get syncErrorFailed => 'Échec: rien n\'a été confirmé';
+
+  @override
+  String get settingsImportedSyncOff =>
+      'Coffre importé, synchronisation coupée sur cet appareil. Déverrouiller avec le mot de passe du coffre importé';
 }
